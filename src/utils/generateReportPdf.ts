@@ -180,7 +180,7 @@ export function generateReportPdf(): void {
   // --- BAGIAN I ---
   addSectionHeader('Bagian I', 'Laporan Riset & Audit Profil Ekosistem');
   addParagraph(
-    'Anda berada pada posisi Practitioner-Educator-Founder: memadukan eksekusi studio nyata di Obee Creatives Group dan showcase fotografi komersial di @obeephotography, kredibilitas pengajar/mentor ekosistem Jawa Timur (MJC Bakorwil III & Kemenkop UKM), serta kepekaan produksi audiovisual. Strategi Anda tidak boleh turun ke level kreator tutorial dasar yang jenuh, melainkan mengawinkan bukti karya nyata dan pemikiran Creative Director.'
+    'Anda berada pada posisi Practitioner-Educator-Founder: memadukan eksekusi studio nyata di obeecreatives Group dan showcase fotografi komersial di @obeephotography, kredibilitas pengajar/mentor ekosistem Jawa Timur (MJC Bakorwil III & Kemenkop UKM), serta kepekaan produksi audiovisual. Strategi Anda tidak boleh turun ke level kreator tutorial dasar yang jenuh, melainkan mengawinkan bukti karya nyata dan pemikiran Creative Director.'
   );
 
   addSubHeading('1.1. Rekam Jejak Terverifikasi');
@@ -474,7 +474,7 @@ export function generateReportPdf(): void {
       doc.setFontSize(7.5);
       doc.setTextColor(...colors.muted);
       doc.text(
-        'LAPORAN RISET & BLUEPRINT  |  @LALUMAHENDRA x @OBEECREATIVES x @OBEEPHOTOGRAPHY',
+        'LAPORAN RISET & BLUEPRINT  |  @lalumahendra x @obeecreatives x @obeephotography',
         marginX,
         11
       );
@@ -493,11 +493,11 @@ export function generateReportPdf(): void {
       { align: 'right' }
     );
     doc.text(
-      'Disusun khusus untuk Lalu Mahendra, Obee Creatives & Obee Photography',
+      'Disusun khusus untuk Lalu Mahendra, obeecreatives & @obeephotography',
       marginX,
       pageHeight - 10
     );
   }
 
-  doc.save('Laporan_Riset_Blueprint_Lalu_Mahendra_Obee_Creatives.pdf');
+  doc.save('Laporan_Riset_Blueprint_Lalu_Mahendra_obeecreatives.pdf');
 }

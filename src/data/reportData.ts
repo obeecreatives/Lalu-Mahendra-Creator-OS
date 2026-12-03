@@ -37,9 +37,9 @@ export interface ScorecardRow {
 export const REPORT_META = {
   title: 'Laporan Riset Profil, Riset Konten & Blueprint Pertumbuhan Organik',
   subtitle:
-    'Strategi Otoritas Kredibel, Eskalasi Views Organik, dan Sinergi 3 Akun untuk Ekosistem Lalu Mahendra, Obee Creatives & Obee Photography',
+    'Strategi Otoritas Kredibel, Eskalasi Views Organik, dan Sinergi 3 Akun untuk Ekosistem Lalu Mahendra, obeecreatives & @obeephotography',
   subject: 'Lalu Mahendra Ali Akbar (@lalumahendra)',
-  agency: 'Obee Creatives Group (@obeecreatives · @obeephotography · www.obeecreatives.com)',
+  agency: 'obeecreatives Group (@obeecreatives · @obeephotography · www.obeecreatives.com)',
   baseLocation: 'Malang Raya & Batu, Jawa Timur (Skalabilitas Nasional)',
   date: 'November 2026 (Edisi Revisi Ekosistem 3 Akun)',
   cycle: '90 Hari · 3 Fase Eksekusi & Evaluasi Mingguan',
@@ -49,7 +49,7 @@ export const VERIFIED_PROFILE_FACTS = [
   {
     label: 'Praktisi & Founder Agensi',
     detail:
-      'Pendiri Obee Creatives Group (Malang & Batu), agensi layanan kreatif terpadu yang mencakup desain grafis & kemasan siap cetak (print-ready packaging), fotografi dan videografi produk, company profile, manajemen konten, strategi branding, hingga pengembangan website.',
+      'Pendiri obeecreatives Group (Malang & Batu), agensi layanan kreatif terpadu yang mencakup desain grafis & kemasan siap cetak (print-ready packaging), fotografi dan videografi produk, company profile, manajemen konten, strategi branding, hingga pengembangan website.',
   },
   {
     label: 'Showcase Spesialis (@obeephotography)',
@@ -76,7 +76,7 @@ export const STRENGTH_GAP_MATRIX: MatrixRow[] = [
   },
   {
     strength:
-      'Dapur Produksi Hidup: Memiliki tim lintas disiplin di Obee Creatives (foto, video, desain, web) sebagai sumber studi kasus tak terbatas.',
+      'Dapur Produksi Hidup: Memiliki tim lintas disiplin di obeecreatives (foto, video, desain, web) sebagai sumber studi kasus tak terbatas.',
     gap: 'Fragmentasi 3 Akun: Jika @lalumahendra, @obeecreatives, dan @obeephotography berjalan terpisah tanpa jembatan Collab, energi produksi terpecah.',
   },
   {
@@ -266,7 +266,7 @@ export const CONTENT_PILLARS = [
     share: '25%',
     role: 'Social Proof (15%) & Konversi Collab (10%)',
     description:
-      'Rekaman otentik saat Anda mengajar di kelas/MJC/workshop, mengarahkan tim di studio Obee Creatives, serta unggahan kolaborasi hasil akhir proyek dengan @obeecreatives.',
+      'Rekaman otentik saat Anda mengajar di kelas/MJC/workshop, mengarahkan tim di studio obeecreatives, serta unggahan kolaborasi hasil akhir proyek dengan @obeecreatives.',
   },
 ];
 
@@ -295,7 +295,7 @@ export const IDEA_BANK: IdeaItem[] = [
     pillarName: 'Bedah Kasus & Transformasi',
     format: 'Reels Collab 30 dtk (@obeephotography)',
     hook: 'Dari foto modal HP di meja makan menjadi visual katalog siap iklan—tanpa mengganti produknya sama sekali.',
-    visualDirection: 'Split-screen foto mentah vs proses set studio Obee Photography vs hasil akhir di feed e-commerce.',
+    visualDirection: 'Split-screen foto mentah vs proses set studio @obeephotography vs hasil akhir di feed e-commerce.',
     trigger: 'Bukti Langsung Dampak Jasa Fotografi Komersial',
   },
   {
@@ -421,7 +421,7 @@ export const IDEA_BANK: IdeaItem[] = [
     pillarName: 'Live Mentoring & Studio',
     format: 'Reels BTS 35 dtk',
     hook: '3 pertanyaan wajib di SOP agensi kami sebelum menyentuh software desain—ini yang memangkas revisi klien hingga 70%.',
-    visualDirection: 'Rekam momen diskusi pra-produksi di Obee Creatives, tampilkan poin checklist brief di layar.',
+    visualDirection: 'Rekam momen diskusi pra-produksi di obeecreatives, tampilkan poin checklist brief di layar.',
     trigger: 'High-Save Operational Playbook untuk Agensi & Freelancer',
   },
   {
@@ -431,7 +431,7 @@ export const IDEA_BANK: IdeaItem[] = [
     format: 'Reels Collab (@obeecreatives)',
     hook: 'Di balik layar proyek rebranding [Nama Brand]: bagaimana tim foto, kemasan, dan web kami menyatukan identitas dalam 14 hari.',
     visualDirection: 'Montase cepat dari sketsa, cetak proof kemasan, sesi foto, hingga tampilan live website.',
-    trigger: 'Konversi Langsung ke Profil & Layanan Obee Creatives',
+    trigger: 'Konversi Langsung ke Profil & Layanan obeecreatives',
   },
 ];
 
@@ -504,7 +504,7 @@ export const BATCHING_STEPS = [
       '1 topik riset terbaik menjadi Reels utama (@lalumahendra), didistribusikan via Collab ke @obeephotography atau @obeecreatives, lalu intisarinya diolah menjadi Carousel dan Threads.',
   },
   {
-    step: '04. Delegasi Eksekusi ke Tim Obee Creatives',
+    step: '04. Delegasi Eksekusi ke Tim obeecreatives',
     detail:
       'Keterlibatan pribadi Anda cukup pada Hook, Isi Materi, dan Rekam Mentah (<= 30–45 menit/konten). Pemotongan jeda, B-roll proyek, teks layar, dan audio dikerjakan tim.',
   },
@@ -534,7 +534,7 @@ export const ROADMAP_PHASES = [
     title: 'Konsolidasi Otoritas & Flywheel Konversi (The Authority Flywheel)',
     actions: [
       'Siapkan Lead Magnet bernilai tinggi (Checklist Kemasan Siap Ritel, Panduan Persiapan Foto Produk UMKM, atau Template Creative Brief Agensi) via kata kunci komentar.',
-      'Arahkan prospek berkualitas ke kanal konsultasi jasa Obee Creatives / Obee Photography, undangan narasumber, atau program mentoring terstruktur.',
+      'Arahkan prospek berkualitas ke kanal konsultasi jasa obeecreatives / @obeephotography, undangan narasumber, atau program mentoring terstruktur.',
       'Standarkan template editing internal agar keterlibatan waktu pribadi Anda tetap di bawah 3 jam per minggu.',
     ],
   },

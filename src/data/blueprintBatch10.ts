@@ -108,7 +108,7 @@ export const BLUEPRINT_BATCH_10: ContentItemSeed[] = [
     hook3s:
       'Rahasia visual "cinematic compression" yang sering dikira cuma bisa pakai lensa puluhan juta—padahal kuncinya ada di jarak berdirimu.',
     body30s:
-      '[0–3 dtk] Perlihatkan efek "dolly zoom" cepat di meja studio: produk diam, tapi background tiba-tiba membesar mendekati kamera.\n[3–15 dtk] Demo 2 langkah nyata: (1) Foto dari jarak 50 cm dengan 24mm → crop ke ukuran frame tengah. (2) Mundur 2 meter, pakai 85mm. Jelaskan fisika sederhananya: kompresi perspektif terjadi karena jarak kamera ke subjek jauh lebih besar dibanding rasio jarak ke latar.\n[15–25 dtk] Aplikasi nyata di proyek iklan Obee: pakai 24mm + gerak maju cepat (crash push) untuk iklan F&B/otomotif yang butuh energi intens, lalu mundur dengan 85mm–105mm ketika ruangan studio sempit terlihat berantakan agar backdrop tampak penuh dan bersih.',
+      '[0–3 dtk] Perlihatkan efek "dolly zoom" cepat di meja studio: produk diam, tapi background tiba-tiba membesar mendekati kamera.\n[3–15 dtk] Demo 2 langkah nyata: (1) Foto dari jarak 50 cm dengan 24mm → crop ke ukuran frame tengah. (2) Mundur 2 meter, pakai 85mm. Jelaskan fisika sederhananya: kompresi perspektif terjadi karena jarak kamera ke subjek jauh lebih besar dibanding rasio jarak ke latar.\n[15–25 dtk] Aplikasi nyata di proyek iklan obeecreatives: pakai 24mm + gerak maju cepat (crash push) untuk iklan F&B/otomotif yang butuh energi intens, lalu mundur dengan 85mm–105mm ketika ruangan studio sempit terlihat berantakan agar backdrop tampak penuh dan bersih.',
     cta15s:
       'Simpan dan coba trik mundur 2 langkah ini di sesi syuting besok, bahkan jika kamu baru punya lensa kit atau zoom standar.',
     carouselOutline:
@@ -188,7 +188,7 @@ export const BLUEPRINT_BATCH_10: ContentItemSeed[] = [
     format: 'Reels',
     stage: 'script',
     researchSource:
-      'Audit Website & Company Profile Calon Klien B2B Obee Creatives (obeecreatives.com)',
+      'Audit Website & Company Profile Calon Klien B2B obeecreatives (obeecreatives.com)',
     audienceTier: 'lapis-3',
     viralTrigger: 'DM Shares',
     researchInsight:
@@ -276,7 +276,7 @@ export const BLUEPRINT_BATCH_10: ContentItemSeed[] = [
     format: 'Carousel',
     stage: 'script',
     researchSource:
-      'Pertanyaan Berulang Talenta MJC & Negosiasi Harga Klien di Obee Creatives',
+      'Pertanyaan Berulang Talenta MJC & Negosiasi Harga Klien di obeecreatives',
     audienceTier: 'lapis-2',
     viralTrigger: 'Discussion',
     researchInsight:
@@ -318,7 +318,7 @@ export const BLUEPRINT_BATCH_10: ContentItemSeed[] = [
     format: 'Reels',
     stage: 'research',
     researchSource:
-      'Observasi Rekrutmen & Mentoring Talenta Muda di MJC Bakorwil III & Obee Creatives',
+      'Observasi Rekrutmen & Mentoring Talenta Muda di MJC Bakorwil III & obeecreatives',
     audienceTier: 'lapis-1',
     viralTrigger: 'Discussion',
     researchInsight:
@@ -405,19 +405,19 @@ export const BLUEPRINT_BATCH_10: ContentItemSeed[] = [
     format: 'Collab Reels',
     stage: 'script',
     researchSource:
-      'Dokumentasi Alur Kerja Lintas Divisi Studio Obee Creatives Group (Malang & Batu)',
+      'Dokumentasi Alur Kerja Lintas Divisi Studio obeecreatives Group (Malang & Batu)',
     audienceTier: 'lapis-3',
     viralTrigger: 'Watch Time',
     researchInsight:
-      'Menunjukkan keunikan ekosistem terintegrasi Obee Creatives (foto, desain kemasan, video, dan website berada di satu atap) secara visual lewat montase cepat—langsung mengonversi prospek B2B dan UMKM serius yang lelah mengoordinasikan banyak vendor terpisah.',
+      'Menunjukkan keunikan ekosistem terintegrasi obeecreatives (foto, desain kemasan, video, dan website berada di satu atap) secara visual lewat montase cepat—langsung mengonversi prospek B2B dan UMKM serius yang lelah mengoordinasikan banyak vendor terpisah.',
     hook3s:
       'Ini alasan kenapa proyek branding sering pecah kalau vendor foto, desainer kemasan, dan tim websitenya jalan sendiri-sendiri—dan cara tim kami menyatukannya.',
     body30s:
-      '[0–3 dtk] Montase cepat 3 layar kerja di studio Obee Creatives: moodboard warna, meja set foto, dan preview website.\n[3–18 dtk] Tunjukkan alur 1 pintu dalam 14 hari: Hari 1–3 kunci positioning & sistem warna brand → Hari 4–7 produksi foto produk di @obeephotography menyesuaikan ruang teks kemasan & hero banner web → Hari 8–14 finalisasi file siap cetak + peluncuran website.\n[18–28 dtk] Hasil akhir seragam saat produk difoto, dipajang di rak, dan tampil di halaman web.',
+      '[0–3 dtk] Montase cepat 3 layar kerja di studio obeecreatives: moodboard warna, meja set foto, dan preview website.\n[3–18 dtk] Tunjukkan alur 1 pintu dalam 14 hari: Hari 1–3 kunci positioning & sistem warna brand → Hari 4–7 produksi foto produk di @obeephotography menyesuaikan ruang teks kemasan & hero banner web → Hari 8–14 finalisasi file siap cetak + peluncuran website.\n[18–28 dtk] Hasil akhir seragam saat produk difoto, dipajang di rak, dan tampil di halaman web.',
     cta15s:
       'Lagi merapikan identitas brand biar foto, kemasan, dan websitenya nyambung satu pintu? Cek portofolio layanan terpadu di @obeecreatives.',
     carouselOutline:
-      'Slide 1: Masalah Brand Pecah Akibat Beda Vendor | Slide 2: Alur Terpadu 14 Hari Obee Creatives | Slide 3: Sinergi Brief Kemasan & Art Direction Foto | Slide 4: Integrasi Aset Studio ke Website | Slide 5: CTA Konsultasi @obeecreatives',
+      'Slide 1: Masalah Brand Pecah Akibat Beda Vendor | Slide 2: Alur Terpadu 14 Hari obeecreatives | Slide 3: Sinergi Brief Kemasan & Art Direction Foto | Slide 4: Integrasi Aset Studio ke Website | Slide 5: CTA Konsultasi @obeecreatives',
     seoCaption:
       'Ketika tim strategi brand, desain kemasan, fotografi produk, dan pengembang web bekerja dari satu brief yang sama, hasilnya terasa jauh lebih kohesif. Intip alur kerja terpadu di studio @obeecreatives Group.',
     hashtags: '#obeecreatives #studioindonesia #rebranding #agencylife #lalumahendra',
