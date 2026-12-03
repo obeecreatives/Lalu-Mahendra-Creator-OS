@@ -75,14 +75,20 @@ export class AiHttpError extends Error {
   }
 }
 
-function getAiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+function getConfiguredGeminiKeys(): string[] {
+  const keys = [process.env.GEMINI_API_KEY, process.env.GEMINI_API_KEY_BACKUP]
+    .map((k) => (k || '').trim())
+    .filter((k) => k && k !== 'MY_GEMINI_API_KEY');
+  if (keys.length === 0) {
     throw new AiHttpError(
       500,
       'GEMINI_API_KEY belum dikonfigurasi. Silakan periksa panel Secrets di AI Studio atau Environment Variables di Vercel.'
     );
   }
+  return Array.from(new Set(keys));
+}
+
+function createAiClient(apiKey: string): GoogleGenAI {
   return new GoogleGenAI({
     apiKey,
     httpOptions: {
@@ -91,6 +97,44 @@ function getAiClient(): GoogleGenAI {
       },
     },
   });
+}
+
+interface BackupProviderConfig {
+  name: string;
+  endpoint: string;
+  apiKey: string;
+  model: string;
+}
+
+function getBackupProvider(): BackupProviderConfig | null {
+  const groqKey = (process.env.GROQ_API_KEY || '').trim();
+  const customKey = (process.env.BACKUP_AI_API_KEY || '').trim();
+
+  if (customKey) {
+    const rawBase = (
+      process.env.BACKUP_AI_BASE_URL ||
+      (groqKey ? 'https://api.groq.com/openai/v1' : 'https://openrouter.ai/api/v1')
+    ).replace(/\/+$/, '');
+    return {
+      name: 'Backup AI Server',
+      endpoint: rawBase.endsWith('/chat/completions')
+        ? rawBase
+        : `${rawBase}/chat/completions`,
+      apiKey: customKey,
+      model: (process.env.BACKUP_AI_MODEL || 'llama-3.3-70b-versatile').trim(),
+    };
+  }
+
+  if (groqKey) {
+    return {
+      name: 'Groq Backup Server',
+      endpoint: 'https://api.groq.com/openai/v1/chat/completions',
+      apiKey: groqKey,
+      model: (process.env.BACKUP_AI_MODEL || 'llama-3.3-70b-versatile').trim(),
+    };
+  }
+
+  return null;
 }
 
 const CREATOR_PERSONA = `Anda adalah Expert Content Strategist pribadi untuk Lalu Mahendra Ali Akbar (@lalumahendra), Founder obeecreatives Group (@obeecreatives) & @obeephotography, serta Mentor di Millenial Job Center (MJC) Bakorwil III Malang & narasumber Kemenkop UKM.
@@ -107,21 +151,19 @@ interface ModelAttemptConfig {
   maxAttemptMs: number;
 }
 
-const ATTEMPT_PLAN: ModelAttemptConfig[] = [
-  {
-    model: 'gemini-4-hydrogen',
-    thinkingLevel: ThinkingLevel.LOW,
-    maxAttemptMs: 3900,
-  },
-  {
-    model: 'gemini-3.1-flash-lite',
-    thinkingLevel: ThinkingLevel.MINIMAL,
-    maxAttemptMs: 5000,
-  },
-];
-
 // Keep total serverless execution safely inside Vercel Hobby's 10s timeout
 const TOTAL_SERVER_BUDGET_MS = 9200;
+const MODEL_COOLDOWN_MS = 45_000;
+const modelCooldownUntil = new Map<string, number>();
+
+function isModelInCooldown(model: string): boolean {
+  const until = modelCooldownUntil.get(model);
+  return typeof until === 'number' && Date.now() < until;
+}
+
+function markModelCooldown(model: string) {
+  modelCooldownUntil.set(model, Date.now() + MODEL_COOLDOWN_MS);
+}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -257,34 +299,158 @@ export function formatReadableAiError(err: unknown): { statusCode: number; messa
   };
 }
 
-async function generateWithRetryAndFallback(
-  ai: GoogleGenAI,
-  buildParams: (model: string, thinkingLevel: ThinkingLevel) => GenerateContentParameters,
-  budgetMs = TOTAL_SERVER_BUDGET_MS
-): Promise<GenerateContentResponse> {
-  const deadline = Date.now() + budgetMs;
-  let lastError: unknown;
+function buildAttemptPlan(hasBackupProvider: boolean): ModelAttemptConfig[] {
+  const hydrogenCooling = isModelInCooldown('gemini-4-hydrogen');
+  if (hydrogenCooling) {
+    return [
+      {
+        model: 'gemini-3.1-flash-lite',
+        thinkingLevel: ThinkingLevel.MINIMAL,
+        maxAttemptMs: hasBackupProvider ? 3200 : 4400,
+      },
+      {
+        model: 'gemini-3.1-flash-lite',
+        thinkingLevel: ThinkingLevel.MINIMAL,
+        maxAttemptMs: hasBackupProvider ? 2800 : 4200,
+      },
+    ];
+  }
 
-  for (let i = 0; i < ATTEMPT_PLAN.length; i++) {
-    const remaining = deadline - Date.now();
-    if (remaining < 1200) break;
+  return [
+    {
+      model: 'gemini-4-hydrogen',
+      thinkingLevel: ThinkingLevel.LOW,
+      maxAttemptMs: hasBackupProvider ? 3100 : 3700,
+    },
+    {
+      model: 'gemini-3.1-flash-lite',
+      thinkingLevel: ThinkingLevel.MINIMAL,
+      maxAttemptMs: hasBackupProvider ? 3000 : 4900,
+    },
+  ];
+}
 
-    const step = ATTEMPT_PLAN[i];
-    const timeoutMs = Math.min(step.maxAttemptMs, remaining);
+async function callBackupJsonProvider(
+  provider: BackupProviderConfig,
+  userPrompt: string,
+  jsonContract: string,
+  timeoutMs: number
+): Promise<Record<string, unknown>> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(provider.endpoint, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${provider.apiKey}`,
+      },
+      body: JSON.stringify({
+        model: provider.model,
+        temperature: 0.5,
+        response_format: { type: 'json_object' },
+        messages: [
+          {
+            role: 'system',
+            content: `${CREATOR_PERSONA}\n\nPENTING: Kembalikan HANYA JSON murni yang valid tanpa teks pembuka/penutup atau markdown.\nStruktur JSON yang wajib dipenuhi:\n${jsonContract}`,
+          },
+          {
+            role: 'user',
+            content: userPrompt,
+          },
+        ],
+      }),
+    });
 
-    try {
-      return await withTimeout(
-        ai.models.generateContent(buildParams(step.model, step.thinkingLevel)),
-        timeoutMs
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw new AiHttpError(
+        res.status,
+        `${provider.name} gagal (${res.status}): ${errText.slice(0, 180)}`
       );
-    } catch (err) {
-      lastError = err;
-      const parsed = parseUpstreamError(err);
-      if (!isTransientError(parsed.code, parsed.message)) {
-        throw err;
+    }
+
+    const payload = (await res.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    const content = payload.choices?.[0]?.message?.content;
+    if (!content) {
+      throw new AiHttpError(502, `${provider.name} mengembalikan respons kosong.`);
+    }
+    return extractJsonObject(content);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function executeJsonAiTask<T extends Record<string, unknown>>(params: {
+  buildGeminiParams: (model: string, thinkingLevel: ThinkingLevel) => GenerateContentParameters;
+  backupTask?: {
+    userPrompt: string;
+    jsonContract: string;
+  };
+  parseGeminiText?: (rawText: string | undefined) => T;
+  budgetMs?: number;
+}): Promise<T> {
+  const geminiKeys = getConfiguredGeminiKeys();
+  const backupProvider = params.backupTask ? getBackupProvider() : null;
+  const plan = buildAttemptPlan(!!backupProvider);
+  const budgetMs = params.budgetMs ?? TOTAL_SERVER_BUDGET_MS;
+  const deadline = Date.now() + budgetMs;
+  const reserveBackupMs = backupProvider ? 2500 : 0;
+
+  let lastError: unknown;
+  let sawTransientError = false;
+
+  for (const key of geminiKeys) {
+    const ai = createAiClient(key);
+    for (let i = 0; i < plan.length; i++) {
+      const remainingForGemini = deadline - Date.now() - reserveBackupMs;
+      if (remainingForGemini < 1200) break;
+
+      const step = plan[i];
+      const timeoutMs = Math.min(step.maxAttemptMs, remainingForGemini);
+
+      try {
+        const response = await withTimeout(
+          ai.models.generateContent(params.buildGeminiParams(step.model, step.thinkingLevel)),
+          timeoutMs
+        );
+        if (params.parseGeminiText) {
+          return params.parseGeminiText(response.text);
+        }
+        return extractJsonObject(response.text) as T;
+      } catch (err) {
+        lastError = err;
+        const parsed = parseUpstreamError(err);
+        if (!isTransientError(parsed.code, parsed.message)) {
+          throw err;
+        }
+        sawTransientError = true;
+        if (step.model === 'gemini-4-hydrogen') {
+          markModelCooldown('gemini-4-hydrogen');
+        }
+        if (i < plan.length - 1 && deadline - Date.now() - reserveBackupMs > 1400) {
+          await sleep(220);
+        }
       }
-      if (i < ATTEMPT_PLAN.length - 1 && deadline - Date.now() > 1500) {
-        await sleep(250);
+    }
+  }
+
+  // Automatic cross-provider backup server failover (e.g., Groq / OpenRouter) on 503/429/timeout
+  if (sawTransientError && backupProvider && params.backupTask) {
+    const remaining = deadline - Date.now();
+    if (remaining >= 1400) {
+      try {
+        return (await callBackupJsonProvider(
+          backupProvider,
+          params.backupTask.userPrompt,
+          params.backupTask.jsonContract,
+          Math.max(1400, remaining)
+        )) as T;
+      } catch (backupErr) {
+        lastError = backupErr;
       }
     }
   }
@@ -451,51 +617,65 @@ function extractJsonObject(rawText: string | undefined): Record<string, unknown>
 }
 
 export async function handleAiRequest(payload: AiRequestPayload) {
-  const ai = getAiClient();
-
   if (payload.action === 'reframe') {
-    const response = await generateWithRetryAndFallback(ai, (model, thinkingLevel) => ({
-      model,
-      contents: `Ubah ide mentah berikut menjadi 3 opsi sudut pandang (angle) berotoritas tinggi level Creative Director & Educator:
+    const userPrompt = `Ubah ide mentah berikut menjadi 3 opsi sudut pandang (angle) berotoritas tinggi level Creative Director & Educator:
 Topik Mentah: "${payload.rawTopic}"
 Pilar Target: ${payload.pillar}
-Sumber Riset / Konteks: ${payload.researchSource || 'Observasi lapangan studio & mentoring'}`,
-      config: {
-        systemInstruction: CREATOR_PERSONA,
-        thinkingConfig: { thinkingLevel },
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            angles: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  title: { type: Type.STRING, description: 'Judul ringkas konten.' },
-                  hook3s: {
-                    type: Type.STRING,
-                    description: 'Kalimat pembuka 3 detik pertama yang tajam tanpa basa-basi.',
+Sumber Riset / Konteks: ${payload.researchSource || 'Observasi lapangan studio & mentoring'}`;
+
+    return executeJsonAiTask({
+      buildGeminiParams: (model, thinkingLevel) => ({
+        model,
+        contents: userPrompt,
+        config: {
+          systemInstruction: CREATOR_PERSONA,
+          thinkingConfig: { thinkingLevel },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              angles: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    title: { type: Type.STRING, description: 'Judul ringkas konten.' },
+                    hook3s: {
+                      type: Type.STRING,
+                      description: 'Kalimat pembuka 3 detik pertama yang tajam tanpa basa-basi.',
+                    },
+                    angleType: {
+                      type: Type.STRING,
+                      description:
+                        'Jenis sudut pandang, misal Kontrarian, Dampak Komersial, atau Bedah Kasus Studio.',
+                    },
+                    whyItWorks: {
+                      type: Type.STRING,
+                      description: 'Alasan psikologis dan algoritmik mengapa angle ini berpotensi viral.',
+                    },
                   },
-                  angleType: {
-                    type: Type.STRING,
-                    description:
-                      'Jenis sudut pandang, misal Kontrarian, Dampak Komersial, atau Bedah Kasus Studio.',
-                  },
-                  whyItWorks: {
-                    type: Type.STRING,
-                    description: 'Alasan psikologis dan algoritmik mengapa angle ini berpotensi viral.',
-                  },
+                  required: ['title', 'hook3s', 'angleType', 'whyItWorks'],
                 },
-                required: ['title', 'hook3s', 'angleType', 'whyItWorks'],
               },
             },
+            required: ['angles'],
           },
-          required: ['angles'],
         },
+      }),
+      backupTask: {
+        userPrompt,
+        jsonContract: `{
+  "angles": [
+    {
+      "title": "judul ringkas konten",
+      "hook3s": "kalimat pembuka 3 detik pertama tanpa basa-basi",
+      "angleType": "Kontrarian / Dampak Komersial / Bedah Kasus Studio",
+      "whyItWorks": "alasan psikologis dan algoritmik"
+    }
+  ]
+}`,
       },
-    }));
-    return JSON.parse((response.text ?? '{}').trim());
+    });
   }
 
   if (payload.action === 'ingest-url') {
@@ -503,11 +683,7 @@ Sumber Riset / Konteks: ${payload.researchSource || 'Observasi lapangan studio &
     const fetched = await fetchPublicPageText(validatedUrl);
 
     if (fetched) {
-      const response = await generateWithRetryAndFallback(
-        ai,
-        (model, thinkingLevel) => ({
-          model,
-          contents: `Serap intisari dari halaman web berikut dan ubah menjadi bahan riset konten berotoritas tinggi untuk Lalu Mahendra:
+      const userPrompt = `Serap intisari dari halaman web berikut dan ubah menjadi bahan riset konten berotoritas tinggi untuk Lalu Mahendra:
 URL Sumber: ${validatedUrl.toString()}
 Judul Halaman: ${fetched.pageTitle || validatedUrl.hostname}
 Pilar Target: ${payload.pillar}
@@ -519,7 +695,13 @@ ${fetched.text}
 
 Tugas:
 1. Rangkum "sourceTitle" singkat (maks 100 karakter) dan "summaryInsight" tajam (2-3 kalimat berisi fakta/temuan inti dari halaman tersebut yang relevan bagi kreator, fotografer komersial, atau UMKM).
-2. Ciptakan 3 angle konten ("angles") khas Creative Director & Mentor yang membingkai ulang temuan artikel/halaman tersebut tanpa menjiplak mentah.`,
+2. Ciptakan 3 angle konten ("angles") khas Creative Director & Mentor yang membingkai ulang temuan artikel/halaman tersebut tanpa menjiplak mentah.`;
+
+      return executeJsonAiTask({
+        budgetMs: 6400,
+        buildGeminiParams: (model, thinkingLevel) => ({
+          model,
+          contents: userPrompt,
           config: {
             systemInstruction: CREATOR_PERSONA,
             thinkingConfig: { thinkingLevel },
@@ -559,15 +741,28 @@ Tugas:
             },
           },
         }),
-        6400
-      );
-      return JSON.parse((response.text ?? '{}').trim());
+        backupTask: {
+          userPrompt,
+          jsonContract: `{
+  "sourceTitle": "judul singkat artikel maks 100 karakter",
+  "summaryInsight": "ringkasan 2-3 kalimat temuan inti",
+  "angles": [
+    {
+      "title": "judul ringkas konten",
+      "hook3s": "kalimat pembuka 3 detik pertama tanpa basa-basi",
+      "angleType": "Kontrarian / Bedah Kasus / Dampak Komersial",
+      "whyItWorks": "alasan psikologis & algoritmik"
+    }
+  ]
+}`,
+        },
+      });
     }
 
     // Fallback: use Gemini built-in urlContext tool for JS-rendered / protected pages
-    const response = await generateWithRetryAndFallback(
-      ai,
-      (model, thinkingLevel) => ({
+    return executeJsonAiTask({
+      budgetMs: 8200,
+      buildGeminiParams: (model, thinkingLevel) => ({
         model,
         contents: `Baca isi URL berikut: ${validatedUrl.toString()}
 Pilar Target: ${payload.pillar}
@@ -592,70 +787,83 @@ Berikan tepat 3 objek dalam array angles.`,
           tools: [{ urlContext: {} }],
         },
       }),
-      8200
-    );
-    return extractJsonObject(response.text);
+    });
   }
 
   if (payload.action === 'rehook') {
-    const response = await generateWithRetryAndFallback(ai, (model, thinkingLevel) => ({
-      model,
-      contents: `Buat 3 variasi Hook 0–3 Detik (Organic Re-Hook) untuk memperbaiki atau memaksimalkan ulang konten berikut:
+    const userPrompt = `Buat 3 variasi Hook 0–3 Detik (Organic Re-Hook) untuk memperbaiki atau memaksimalkan ulang konten berikut:
 Judul Topik: ${payload.title}
 Pilar: ${payload.pillar}
 Hook Lama: "${payload.currentHook || 'Belum ada hook tertulis'}"
 Performa Saat Ini: Views ${payload.views}, 3s Hold Rate ${payload.holdRate3s}%, DM Shares ${payload.shares}
 Diagnosa: ${payload.diagnosis || 'Perlu pembukaan visual & kalimat 3 detik pertama yang lebih menghentikan scroll'}
 
-Setiap variasi harus berbeda pendekatan (misal: Kontras Visual Langsung, Klaim Kontrarian, dan Studi Angka/Kerugian Nyata) serta menyertakan arahan visual frame pertama (visualCue).`,
-      config: {
-        systemInstruction: CREATOR_PERSONA,
-        thinkingConfig: { thinkingLevel },
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            diagnosisNote: {
-              type: Type.STRING,
-              description: 'Catatan singkat 1 kalimat kenapa hook lama perlu diganti/diuji ulang.',
-            },
-            rehooks: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  style: {
-                    type: Type.STRING,
-                    description: 'Gaya re-hook, misal Kontras Visual, Kontrarian, atau Angka Nyata.',
+Setiap variasi harus berbeda pendekatan (misal: Kontras Visual Langsung, Klaim Kontrarian, dan Studi Angka/Kerugian Nyata) serta menyertakan arahan visual frame pertama (visualCue).`;
+
+    return executeJsonAiTask({
+      buildGeminiParams: (model, thinkingLevel) => ({
+        model,
+        contents: userPrompt,
+        config: {
+          systemInstruction: CREATOR_PERSONA,
+          thinkingConfig: { thinkingLevel },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              diagnosisNote: {
+                type: Type.STRING,
+                description: 'Catatan singkat 1 kalimat kenapa hook lama perlu diganti/diuji ulang.',
+              },
+              rehooks: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    style: {
+                      type: Type.STRING,
+                      description: 'Gaya re-hook, misal Kontras Visual, Kontrarian, atau Angka Nyata.',
+                    },
+                    hook3s: {
+                      type: Type.STRING,
+                      description: 'Kalimat verbal 0-3 detik pertama tanpa basa-basi.',
+                    },
+                    visualCue: {
+                      type: Type.STRING,
+                      description: 'Arahan visual frame detik 0-3 yang wajib tampil di layar.',
+                    },
+                    whyStronger: {
+                      type: Type.STRING,
+                      description: 'Alasan kenapa variasi ini meningkatkan 3s Hold Rate.',
+                    },
                   },
-                  hook3s: {
-                    type: Type.STRING,
-                    description: 'Kalimat verbal 0-3 detik pertama tanpa basa-basi.',
-                  },
-                  visualCue: {
-                    type: Type.STRING,
-                    description: 'Arahan visual frame detik 0-3 yang wajib tampil di layar.',
-                  },
-                  whyStronger: {
-                    type: Type.STRING,
-                    description: 'Alasan kenapa variasi ini meningkatkan 3s Hold Rate.',
-                  },
+                  required: ['style', 'hook3s', 'visualCue', 'whyStronger'],
                 },
-                required: ['style', 'hook3s', 'visualCue', 'whyStronger'],
               },
             },
+            required: ['diagnosisNote', 'rehooks'],
           },
-          required: ['diagnosisNote', 'rehooks'],
         },
+      }),
+      backupTask: {
+        userPrompt,
+        jsonContract: `{
+  "diagnosisNote": "catatan singkat 1 kalimat kenapa hook lama perlu diperbaiki",
+  "rehooks": [
+    {
+      "style": "Kontras Visual / Kontrarian / Angka Nyata",
+      "hook3s": "kalimat verbal 0-3 detik pertama tanpa basa-basi",
+      "visualCue": "arahan visual frame detik 0-3",
+      "whyStronger": "alasan variasi ini meningkatkan 3s Hold Rate"
+    }
+  ]
+}`,
       },
-    }));
-    return JSON.parse((response.text ?? '{}').trim());
+    });
   }
 
   if (payload.action === 'script') {
-    const response = await generateWithRetryAndFallback(ai, (model, thinkingLevel) => ({
-      model,
-      contents: `Susun skrip lengkap Formula 3-30-15 dan ekspansi 1-to-Many untuk konten berikut:
+    const userPrompt = `Susun skrip lengkap Formula 3-30-15 dan ekspansi 1-to-Many untuk konten berikut:
 Judul: ${payload.title}
 Pilar: ${payload.pillar}
 Akun Target: ${payload.targetAccount}
@@ -663,49 +871,65 @@ Format: ${payload.format}
 Sumber Riset: ${payload.researchSource}
 Insight Riset: ${payload.researchInsight}
 Segmen Audiens: ${payload.audienceTier}
-Pemicu Utama: ${payload.viralTrigger}`,
-      config: {
-        systemInstruction: CREATOR_PERSONA,
-        thinkingConfig: { thinkingLevel },
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            hook3s: {
-              type: Type.STRING,
-              description:
-                '0-3 detik: Hook verbal + arahan visual pembuka yang langsung menghentikan scroll.',
+Pemicu Utama: ${payload.viralTrigger}`;
+
+    return executeJsonAiTask({
+      buildGeminiParams: (model, thinkingLevel) => ({
+        model,
+        contents: userPrompt,
+        config: {
+          systemInstruction: CREATOR_PERSONA,
+          thinkingConfig: { thinkingLevel },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              hook3s: {
+                type: Type.STRING,
+                description:
+                  '0-3 detik: Hook verbal + arahan visual pembuka yang langsung menghentikan scroll.',
+              },
+              body30s: {
+                type: Type.STRING,
+                description:
+                  '3-35 detik: Isi utama padat dengan bukti studio/lapangan dan transisi visual.',
+              },
+              cta15s: {
+                type: Type.STRING,
+                description:
+                  '15 detik akhir: Kesimpulan prinsip strategis + CTA pemicu DM Share atau komentar diskusi.',
+              },
+              carouselOutline: {
+                type: Type.STRING,
+                description:
+                  'Turunan 1-to-Many: Kerangka 5 slide Carousel Instagram dipisahkan tanda | (Slide 1: ... | Slide 2: ...).',
+              },
+              seoCaption: {
+                type: Type.STRING,
+                description:
+                  'Caption kaya kata kunci SEO Instagram/TikTok yang ringkas dan memancing interaksi.',
+              },
+              hashtags: {
+                type: Type.STRING,
+                description: 'Maksimal 5 tagar niche spesifik dipisahkan spasi.',
+              },
             },
-            body30s: {
-              type: Type.STRING,
-              description:
-                '3-35 detik: Isi utama padat dengan bukti studio/lapangan dan transisi visual.',
-            },
-            cta15s: {
-              type: Type.STRING,
-              description:
-                '15 detik akhir: Kesimpulan prinsip strategis + CTA pemicu DM Share atau komentar diskusi.',
-            },
-            carouselOutline: {
-              type: Type.STRING,
-              description:
-                'Turunan 1-to-Many: Kerangka 5 slide Carousel Instagram dipisahkan tanda | (Slide 1: ... | Slide 2: ...).',
-            },
-            seoCaption: {
-              type: Type.STRING,
-              description:
-                'Caption kaya kata kunci SEO Instagram/TikTok yang ringkas dan memancing interaksi.',
-            },
-            hashtags: {
-              type: Type.STRING,
-              description: 'Maksimal 5 tagar niche spesifik dipisahkan spasi.',
-            },
+            required: ['hook3s', 'body30s', 'cta15s', 'carouselOutline', 'seoCaption', 'hashtags'],
           },
-          required: ['hook3s', 'body30s', 'cta15s', 'carouselOutline', 'seoCaption', 'hashtags'],
         },
+      }),
+      backupTask: {
+        userPrompt,
+        jsonContract: `{
+  "hook3s": "0-3 detik hook verbal + arahan visual pembuka tanpa basa-basi",
+  "body30s": "3-35 detik isi utama padat dengan bukti studio/lapangan dan transisi visual",
+  "cta15s": "15 detik akhir kesimpulan prinsip strategis + CTA pemicu DM Share atau komentar",
+  "carouselOutline": "Slide 1: ... | Slide 2: ... | Slide 3: ... | Slide 4: ... | Slide 5: ...",
+  "seoCaption": "caption SEO Instagram/TikTok ringkas dan memancing interaksi",
+  "hashtags": "#tagar1 #tagar2 #tagar3 #tagar4 #tagar5"
+}`,
       },
-    }));
-    return JSON.parse((response.text ?? '{}').trim());
+    });
   }
 
   if (payload.action === 'diagnose') {
@@ -716,9 +940,7 @@ Pemicu Utama: ${payload.viralTrigger}`,
         ? ((payload.newFollows / payload.profileVisits) * 100).toFixed(1)
         : '0';
 
-    const response = await generateWithRetryAndFallback(ai, (model, thinkingLevel) => ({
-      model,
-      contents: `Analisis performa konten Lalu Mahendra yang sudah tayang dan berikan diagnosa konkret serta ide Episode Lanjutan (Serial):
+    const userPrompt = `Analisis performa konten Lalu Mahendra yang sudah tayang dan berikan diagnosa konkret serta ide Episode Lanjutan (Serial):
 Judul Konten: ${payload.title}
 Pilar: ${payload.pillar}
 Views: ${payload.views}
@@ -728,42 +950,57 @@ Non-Follower %: ${payload.nonFollowerPct}%
 Average Watch %: ${payload.avgWatchPct}%
 Shares: ${payload.shares} (${shareRate} per 1K reach)
 Saves: ${payload.saves} (${saveRate} per 1K reach)
-Profile Visits: ${payload.profileVisits} -> New Follows: ${payload.newFollows} (${followConv}%)`,
-      config: {
-        systemInstruction: CREATOR_PERSONA,
-        thinkingConfig: { thinkingLevel },
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            verdict: {
-              type: Type.STRING,
-              description:
-                'Status singkat: Replikasi Serial, Perbaiki Hook 3 Detik, Perkuat Nilai Share, atau Optimasi CTA/Bio.',
+Profile Visits: ${payload.profileVisits} -> New Follows: ${payload.newFollows} (${followConv}%)`;
+
+    return executeJsonAiTask({
+      buildGeminiParams: (model, thinkingLevel) => ({
+        model,
+        contents: userPrompt,
+        config: {
+          systemInstruction: CREATOR_PERSONA,
+          thinkingConfig: { thinkingLevel },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              verdict: {
+                type: Type.STRING,
+                description:
+                  'Status singkat: Replikasi Serial, Perbaiki Hook 3 Detik, Perkuat Nilai Share, atau Optimasi CTA/Bio.',
+              },
+              diagnosis: {
+                type: Type.STRING,
+                description: 'Analisis tajam 2-3 kalimat mengenai penyebab angka metrik tersebut.',
+              },
+              nextAction: {
+                type: Type.STRING,
+                description: 'Langkah perbaikan teknis/strategis untuk produksi berikutnya.',
+              },
+              followUpEpisodeTitle: {
+                type: Type.STRING,
+                description:
+                  'Usulan judul episode lanjutan atau Reply-with-Reels berdasarkan performa ini.',
+              },
+              followUpHook: {
+                type: Type.STRING,
+                description: 'Hook 3 detik pertama untuk episode lanjutan.',
+              },
             },
-            diagnosis: {
-              type: Type.STRING,
-              description: 'Analisis tajam 2-3 kalimat mengenai penyebab angka metrik tersebut.',
-            },
-            nextAction: {
-              type: Type.STRING,
-              description: 'Langkah perbaikan teknis/strategis untuk produksi berikutnya.',
-            },
-            followUpEpisodeTitle: {
-              type: Type.STRING,
-              description:
-                'Usulan judul episode lanjutan atau Reply-with-Reels berdasarkan performa ini.',
-            },
-            followUpHook: {
-              type: Type.STRING,
-              description: 'Hook 3 detik pertama untuk episode lanjutan.',
-            },
+            required: ['verdict', 'diagnosis', 'nextAction', 'followUpEpisodeTitle', 'followUpHook'],
           },
-          required: ['verdict', 'diagnosis', 'nextAction', 'followUpEpisodeTitle', 'followUpHook'],
         },
+      }),
+      backupTask: {
+        userPrompt,
+        jsonContract: `{
+  "verdict": "Replikasi Serial / Perbaiki Hook 3 Detik / Perkuat Nilai Share / Optimasi CTA/Bio",
+  "diagnosis": "analisis tajam 2-3 kalimat penyebab angka metrik",
+  "nextAction": "langkah perbaikan teknis/strategis produksi berikutnya",
+  "followUpEpisodeTitle": "usulan judul episode lanjutan",
+  "followUpHook": "hook 3 detik pertama episode lanjutan"
+}`,
       },
-    }));
-    return JSON.parse((response.text ?? '{}').trim());
+    });
   }
 
   throw new AiHttpError(400, 'Aksi AI tidak dikenali.');

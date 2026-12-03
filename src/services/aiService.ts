@@ -64,10 +64,14 @@ async function postAi<T>(body: Record<string, unknown>): Promise<T> {
     throw new Error('Perangkat Anda sedang offline. Sambungkan internet untuk memakai fitur AI.');
   }
 
+  const maxAttempts = 3;
   let lastErr: unknown;
-  for (let attempt = 0; attempt < 2; attempt++) {
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 18000);
+    const timer = window.setTimeout(() => controller.abort(), 16000);
+    const retryDelayMs = attempt === 0 ? 750 : 1650;
+
     try {
       const res = await fetch('/api/ai', {
         method: 'POST',
@@ -81,16 +85,16 @@ async function postAi<T>(body: Record<string, unknown>): Promise<T> {
       try {
         data = (await res.json()) as T & { error?: string };
       } catch {
-        if ((res.status === 502 || res.status === 504) && attempt === 0) {
-          await new Promise((r) => setTimeout(r, 450));
+        if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt < maxAttempts - 1) {
+          await new Promise((r) => setTimeout(r, retryDelayMs));
           continue;
         }
         throw new Error(cleanClientAiError(undefined, res.status));
       }
 
       if (!res.ok) {
-        if ((res.status === 502 || res.status === 504) && attempt === 0) {
-          await new Promise((r) => setTimeout(r, 450));
+        if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt < maxAttempts - 1) {
+          await new Promise((r) => setTimeout(r, retryDelayMs));
           continue;
         }
         throw new Error(cleanClientAiError(data?.error, res.status));
@@ -103,8 +107,8 @@ async function postAi<T>(body: Record<string, unknown>): Promise<T> {
       const isNetworkOrAbort =
         err instanceof TypeError ||
         (err instanceof DOMException && err.name === 'AbortError');
-      if (isNetworkOrAbort && attempt === 0) {
-        await new Promise((r) => setTimeout(r, 450));
+      if (isNetworkOrAbort && attempt < maxAttempts - 1) {
+        await new Promise((r) => setTimeout(r, retryDelayMs));
         continue;
       }
       if (isNetworkOrAbort) {
