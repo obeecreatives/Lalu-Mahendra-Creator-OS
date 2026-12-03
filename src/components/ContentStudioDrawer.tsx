@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Copy, Play, RotateCcw, Sparkles, Trash2, X } from 'lucide-react';
+import { BarChart3, Check, Copy, ExternalLink, Play, RotateCcw, Sparkles, Trash2, X } from 'lucide-react';
 import {
   requestAngleReframe,
+  requestCredibleBenchmarks,
   requestPostDiagnosis,
   requestRehooks,
   requestScriptPack,
   type AiDiagnosisResult,
+  type BenchmarkPoint,
+  type BenchmarkResult,
   type ReframedAngle,
   type RehookResult,
 } from '../services/aiService';
@@ -95,6 +98,8 @@ export function ContentStudioDrawer({
   const [aiLoading, setAiLoading] = useState<string | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
   const [reframeOptions, setReframeOptions] = useState<ReframedAngle[]>([]);
+  const [benchmarkResult, setBenchmarkResult] = useState<BenchmarkResult | null>(null);
+  const [insertedBenchmarks, setInsertedBenchmarks] = useState<number[]>([]);
   const [aiDiagnosis, setAiDiagnosis] = useState<AiDiagnosisResult | null>(null);
   const [rehookResult, setRehookResult] = useState<RehookResult | null>(null);
   const [copiedLabel, setCopiedLabel] = useState<string | null>(null);
@@ -105,6 +110,8 @@ export function ContentStudioDrawer({
     setActiveTab(initialTab);
     setAiError(null);
     setReframeOptions([]);
+    setBenchmarkResult(null);
+    setInsertedBenchmarks([]);
     setAiDiagnosis(null);
     setRehookResult(null);
     setConfirmDelete(false);
@@ -166,6 +173,66 @@ export function ContentStudioDrawer({
     } finally {
       setAiLoading(null);
     }
+  };
+
+  const handleAiFindBenchmarks = async () => {
+    if (!form.title.trim() && !form.researchInsight.trim() && !form.researchSource.trim()) {
+      setAiError('Isi Judul Konten atau Insight Riset terlebih dahulu untuk mencari data pembanding.');
+      return;
+    }
+    setAiError(null);
+    setAiLoading('benchmarks');
+    try {
+      const sourceUrlMatch = form.researchSource.match(/https?:\/\/[^\s)]+/i)?.[0];
+      const res = await requestCredibleBenchmarks({
+        topic: form.title || form.researchInsight,
+        pillar: PILLAR_META[form.pillar].label,
+        summary: form.researchInsight || form.researchSource || form.title,
+        sourceUrl: sourceUrlMatch,
+      });
+      setBenchmarkResult(res);
+      setInsertedBenchmarks([]);
+    } catch (err) {
+      setAiError(
+        err instanceof Error ? err.message : 'Gagal mencari data pembanding kredibel.'
+      );
+    } finally {
+      setAiLoading(null);
+    }
+  };
+
+  const handleInsertBenchmark = (point: BenchmarkPoint, index: number) => {
+    const citationLabel = `${point.sourceName}${point.year ? ` ${point.year}` : ''}`;
+    const snippet = `• [${citationLabel}] ${point.finding}`;
+
+    setForm((prev) => {
+      const trimmedInsight = prev.researchInsight.trim();
+      const nextInsight = trimmedInsight
+        ? trimmedInsight.includes(point.finding)
+          ? trimmedInsight
+          : `${trimmedInsight}\n${snippet}`
+        : snippet;
+
+      const trimmedSource = prev.researchSource.trim();
+      let nextSource = trimmedSource;
+      if (!trimmedSource) {
+        nextSource = citationLabel;
+      } else if (
+        point.sourceName &&
+        !trimmedSource.toLowerCase().includes(point.sourceName.toLowerCase()) &&
+        trimmedSource.length + citationLabel.length + 3 <= 240
+      ) {
+        nextSource = `${trimmedSource} · ${citationLabel}`;
+      }
+
+      return {
+        ...prev,
+        researchInsight: nextInsight.slice(0, 1000),
+        researchSource: nextSource.slice(0, 240),
+      };
+    });
+
+    setInsertedBenchmarks((prev) => (prev.includes(index) ? prev : [...prev, index]));
   };
 
   const handleAiGenerateScript = async () => {
@@ -459,17 +526,134 @@ export function ContentStudioDrawer({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-stone-600 mb-1.5">
-                  Insight Riset &amp; Masalah Utama yang Dipecahkan
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-stone-600">
+                    Insight Riset &amp; Masalah Utama yang Dipecahkan
+                  </label>
+                  <span className="text-[11px] font-mono tabular-nums text-stone-400">
+                    {form.researchInsight.length}/1000
+                  </span>
+                </div>
                 <textarea
-                  rows={3}
+                  rows={4}
                   maxLength={1000}
                   value={form.researchInsight}
                   onChange={(e) => setForm({ ...form, researchInsight: e.target.value })}
                   placeholder="Kenapa topik ini penting, kesalahan umum apa yang terjadi di lapangan, dan apa sudut pandang Creative Director Anda?"
                   className="w-full px-3.5 py-2.5 bg-white border border-stone-300 text-base sm:text-sm text-stone-900 focus:outline-none focus:border-[#1E3A8A]"
                 />
+              </div>
+
+              {/* Search-Grounded Comparative Analytics */}
+              <div className="p-4 bg-white border border-stone-200 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-semibold text-stone-900">
+                      Komparasi Data Analitik Kredibel (Google Search)
+                    </p>
+                    <p className="text-xs text-stone-600">
+                      Tarik 2–3 statistik pembanding terverifikasi agar opini konten ditopang data nyata, bukan sekadar asumsi.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={aiLoading !== null}
+                    onClick={() => void handleAiFindBenchmarks()}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#1E3A8A] bg-[#F4F0E8] border border-stone-300 hover:bg-stone-200/70 disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <BarChart3 className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>
+                      {aiLoading === 'benchmarks'
+                        ? 'Mencari Data Kredibel...'
+                        : 'Cari Data Pembanding'}
+                    </span>
+                  </button>
+                </div>
+
+                {benchmarkResult && (
+                  <div className="space-y-3 pt-3 border-t border-stone-200">
+                    {benchmarkResult.searchFocus && (
+                      <p className="text-xs text-stone-600">
+                        <span className="font-semibold text-stone-800">Fokus komparasi:</span>{' '}
+                        {benchmarkResult.searchFocus}
+                      </p>
+                    )}
+
+                    {benchmarkResult.benchmarks.length > 0 ? (
+                      <div className="space-y-2.5">
+                        {benchmarkResult.benchmarks.map((bm, idx) => {
+                          const isInserted = insertedBenchmarks.includes(idx);
+                          return (
+                            <div
+                              key={idx}
+                              className="p-3 bg-[#FBF9F5] border border-stone-200 space-y-1.5"
+                            >
+                              <div className="flex flex-wrap items-start justify-between gap-2">
+                                <div>
+                                  <span className="text-xs font-semibold text-[#1E3A8A]">
+                                    {bm.metricLabel}
+                                  </span>
+                                  <span className="text-[11px] font-mono text-stone-500 ml-2">
+                                    {bm.sourceName}
+                                    {bm.year ? ` · ${bm.year}` : ''}
+                                  </span>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => handleInsertBenchmark(bm, idx)}
+                                  className={`inline-flex items-center gap-1 text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                                    isInserted
+                                      ? 'text-green-800'
+                                      : 'text-stone-900 underline hover:text-[#1E3A8A]'
+                                  }`}
+                                >
+                                  {isInserted && <Check className="w-3.5 h-3.5" aria-hidden="true" />}
+                                  <span>
+                                    {isInserted ? 'Masuk ke Insight' : 'Masukkan ke Insight Riset'}
+                                  </span>
+                                </button>
+                              </div>
+                              <p className="text-xs sm:text-sm text-stone-900 leading-relaxed">
+                                {bm.finding}
+                              </p>
+                              {bm.comparisonAngle && (
+                                <p className="text-xs text-stone-600">
+                                  <strong>Komparasi opini:</strong> {bm.comparisonAngle}
+                                </p>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-stone-600">
+                        Belum ditemukan statistik kuantitatif yang relevan dari pencarian web untuk topik ini.
+                      </p>
+                    )}
+
+                    {benchmarkResult.sources.length > 0 && (
+                      <div className="pt-2 border-t border-stone-100 space-y-1.5">
+                        <p className="text-[11px] uppercase tracking-wider font-semibold text-stone-500">
+                          Sumber Verifikasi Google Search
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          {benchmarkResult.sources.map((src, sIdx) => (
+                            <a
+                              key={sIdx}
+                              href={src.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] text-[#1E3A8A] bg-white border border-stone-200 hover:border-[#1E3A8A] transition-colors"
+                            >
+                              <span className="truncate max-w-[210px]">{src.title}</span>
+                              <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
+                            </a>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* AI Creative Director Reframer */}

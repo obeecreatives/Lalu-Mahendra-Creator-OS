@@ -40,6 +40,25 @@ export interface RehookResult {
   rehooks: RehookVariation[];
 }
 
+export interface BenchmarkPoint {
+  metricLabel: string;
+  finding: string;
+  sourceName: string;
+  year: string;
+  comparisonAngle: string;
+}
+
+export interface BenchmarkSource {
+  title: string;
+  url: string;
+}
+
+export interface BenchmarkResult {
+  searchFocus: string;
+  benchmarks: BenchmarkPoint[];
+  sources: BenchmarkSource[];
+}
+
 function cleanClientAiError(raw: string | undefined, status: number): string {
   if (!raw) {
     if (status === 503) {
@@ -192,6 +211,18 @@ export async function requestPostDiagnosis(params: {
 }): Promise<AiDiagnosisResult> {
   return postAi<AiDiagnosisResult>({
     action: 'diagnose',
+    ...params,
+  });
+}
+
+export async function requestCredibleBenchmarks(params: {
+  topic: string;
+  pillar: string;
+  summary: string;
+  sourceUrl?: string;
+}): Promise<BenchmarkResult> {
+  return postAi<BenchmarkResult>({
+    action: 'benchmarks',
     ...params,
   });
 }

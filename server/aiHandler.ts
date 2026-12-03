@@ -59,12 +59,21 @@ export interface AiRehookInput {
   shares: number;
 }
 
+export interface AiBenchmarkInput {
+  action: 'benchmarks';
+  topic: string;
+  pillar: string;
+  summary: string;
+  sourceUrl?: string;
+}
+
 export type AiRequestPayload =
   | AiReframeInput
   | AiScriptInput
   | AiDiagnoseInput
   | AiIngestUrlInput
-  | AiRehookInput;
+  | AiRehookInput
+  | AiBenchmarkInput;
 
 export class AiHttpError extends Error {
   statusCode: number;
@@ -559,6 +568,7 @@ async function executeJsonAiTask<T extends Record<string, unknown>>(params: {
     jsonContract: string;
   };
   parseGeminiText?: (rawText: string | undefined) => T;
+  parseGeminiResponse?: (response: GenerateContentResponse) => T;
   budgetMs?: number;
 }): Promise<T> {
   const geminiKeys = getConfiguredGeminiKeys();
@@ -585,6 +595,9 @@ async function executeJsonAiTask<T extends Record<string, unknown>>(params: {
           ai.models.generateContent(params.buildGeminiParams(step.model, step.thinkingLevel)),
           timeoutMs
         );
+        if (params.parseGeminiResponse) {
+          return params.parseGeminiResponse(response);
+        }
         if (params.parseGeminiText) {
           return params.parseGeminiText(response.text);
         }
@@ -780,8 +793,39 @@ function extractJsonObject(rawText: string | undefined): Record<string, unknown>
     if (start !== -1 && end > start) {
       return JSON.parse(trimmed.slice(start, end + 1)) as Record<string, unknown>;
     }
-    throw new AiHttpError(502, 'Format respons AI dari halaman URL tidak terbaca sebagai JSON.');
+    throw new AiHttpError(502, 'Format respons AI tidak terbaca sebagai JSON.');
   }
+}
+
+function extractGroundedSources(
+  response: GenerateContentResponse
+): Array<{ title: string; url: string }> {
+  const chunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks;
+  if (!Array.isArray(chunks)) return [];
+  const seen = new Set<string>();
+  const sources: Array<{ title: string; url: string }> = [];
+
+  for (const chunk of chunks) {
+    const uri = chunk?.web?.uri?.trim();
+    if (!uri || (!uri.startsWith('https://') && !uri.startsWith('http://'))) continue;
+    const normalized = uri.replace(/\/+$/, '');
+    if (seen.has(normalized)) continue;
+    seen.add(normalized);
+
+    let title = (chunk?.web?.title || '').trim();
+    if (!title) {
+      try {
+        title = new URL(uri).hostname;
+      } catch {
+        title = uri;
+      }
+    }
+
+    sources.push({ title: title.slice(0, 120), url: uri });
+    if (sources.length >= 6) break;
+  }
+
+  return sources;
 }
 
 export async function handleAiRequest(payload: AiRequestPayload) {
@@ -1167,6 +1211,76 @@ Profile Visits: ${payload.profileVisits} -> New Follows: ${payload.newFollows} (
   "followUpEpisodeTitle": "usulan judul episode lanjutan",
   "followUpHook": "hook 3 detik pertama episode lanjutan"
 }`,
+      },
+    });
+  }
+
+  if (payload.action === 'benchmarks') {
+    const topic = (payload.topic || '').trim();
+    const summary = (payload.summary || '').trim();
+    if (!topic && !summary) {
+      throw new AiHttpError(
+        400,
+        'Isi topik, judul konten, atau intisari riset terlebih dahulu untuk mencari data pembanding.'
+      );
+    }
+
+    const userPrompt = `Cari 2 sampai 3 data statistik, survei, atau temuan riset analitik KREDIBEL dari web menggunakan Google Search untuk memperkuat sekaligus menguji objektivitas opini konten berikut:
+Topik / Judul: "${topic || summary.slice(0, 140)}"
+Pilar Konten: ${payload.pillar}
+Intisari / Opini Awal: ${summary || topic}
+${payload.sourceUrl ? `URL Referensi Awal: ${payload.sourceUrl}` : ''}
+
+Aturan ketat:
+1. WAJIB gunakan hasil pencarian Google Search aktual. DILARANG mengarang angka statistik, persentase, tahun, atau nama lembaga jika tidak ditemukan di hasil pencarian.
+2. Prioritaskan sumber data kredibel (Indonesia maupun global) seperti BPS, Kemenkop UKM, Kementerian Perdagangan, Bank Indonesia, APJII, We Are Social / DataReportal, Nielsen, McKinsey, Harvard Business Review, HubSpot, Meta/TikTok Insights, atau laporan industri resmi.
+3. Kembalikan HANYA JSON murni (tanpa markdown code block \`\`\`json atau teks pembuka/penutup) dengan struktur persis:
+{
+  "searchFocus": "1 kalimat ringkas fokus komparasi analitik yang dicari",
+  "benchmarks": [
+    {
+      "metricLabel": "label metrik/temuan singkat maks 60 karakter",
+      "finding": "fakta angka/statistik spesifik yang ditemukan (1-2 kalimat lugas bahasa Indonesia)",
+      "sourceName": "nama lembaga atau publikasi resmi",
+      "year": "tahun publikasi data (mis. 2024 atau 2025)",
+      "comparisonAngle": "cara mengkontraskan atau menguatkan argumen kreator berdasarkan data ini (1 kalimat)"
+    }
+  ]
+}`;
+
+    return executeJsonAiTask({
+      budgetMs: 8500,
+      buildGeminiParams: (model, thinkingLevel) => ({
+        model,
+        contents: userPrompt,
+        config: {
+          systemInstruction: CREATOR_PERSONA,
+          thinkingConfig: { thinkingLevel },
+          tools: [{ googleSearch: {} }],
+        },
+      }),
+      parseGeminiResponse: (response) => {
+        const parsed = extractJsonObject(response.text);
+        const rawList = Array.isArray(parsed.benchmarks) ? parsed.benchmarks : [];
+        const benchmarks = rawList
+          .slice(0, 3)
+          .map((item) => {
+            const row = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+            return {
+              metricLabel: String(row.metricLabel || 'Temuan Data').trim().slice(0, 80),
+              finding: String(row.finding || '').trim(),
+              sourceName: String(row.sourceName || 'Sumber Riset').trim().slice(0, 100),
+              year: String(row.year || '').trim().slice(0, 20),
+              comparisonAngle: String(row.comparisonAngle || '').trim(),
+            };
+          })
+          .filter((b) => b.finding.length > 0);
+
+        return {
+          searchFocus: String(parsed.searchFocus || '').trim(),
+          benchmarks,
+          sources: extractGroundedSources(response),
+        };
       },
     });
   }
