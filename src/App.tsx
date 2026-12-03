@@ -864,6 +864,7 @@ export default function App() {
                 <ShowcaseVaultView
                   assets={assets}
                   onRecycleAsset={handleRecyclePortfolioAsset}
+                  onCreatePromptCard={handleQuickCreateAndOpen}
                   onAddAsset={async (asset) => {
                     await createPortfolioAsset(
                       workspaceOwnerId,

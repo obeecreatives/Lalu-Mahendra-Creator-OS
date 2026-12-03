@@ -113,7 +113,7 @@ service cloud.firestore {
         'researchSource', 'audienceTier', 'viralTrigger', 'researchInsight',
         'hook3s', 'body30s', 'cta15s', 'carouselOutline', 'seoCaption', 'hashtags',
         'driveAssetUrl', 'scheduledDate', 'publishedUrl', 'igPublishStatus',
-        'tiktokPublishStatus', 'sourcePortfolioRef',
+        'tiktokPublishStatus', 'sourcePortfolioRef', 'visualPrompt',
         'views', 'reach', 'nonFollowerPct', 'holdRate3s', 'avgWatchPct',
         'shares', 'saves', 'comments', 'profileVisits', 'newFollows',
         'inboundLeads', 'creatorMinutes', 'createdAt', 'updatedAt'
@@ -148,6 +148,7 @@ service cloud.firestore {
       data.igPublishStatus in ['manual', 'queued', 'draft', 'published'] &&
       data.tiktokPublishStatus in ['manual', 'queued', 'draft', 'published'] &&
       data.sourcePortfolioRef is string && data.sourcePortfolioRef.size() <= 120 &&
+      (!('visualPrompt' in data) || (data.visualPrompt is string && data.visualPrompt.size() <= 3000)) &&
       (data.views is int || data.views is float) && data.views >= 0 &&
       (data.reach is int || data.reach is float) && data.reach >= 0 &&
       (data.nonFollowerPct is int || data.nonFollowerPct is float) && data.nonFollowerPct >= 0 && data.nonFollowerPct <= 100 &&
@@ -357,11 +358,14 @@ service cloud.firestore {
               'sharedEmails', 'lastEditedBy', 'updatedAt'
             ]) ||
             incoming().diff(existing()).affectedKeys().hasOnly([
+              'visualPrompt', 'sharedEmails', 'lastEditedBy', 'updatedAt'
+            ]) ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
               'sharedEmails', 'lastEditedBy', 'title', 'pillar', 'targetAccount', 'format', 'stage',
               'researchSource', 'audienceTier', 'viralTrigger', 'researchInsight',
               'hook3s', 'body30s', 'cta15s', 'carouselOutline', 'seoCaption', 'hashtags',
               'driveAssetUrl', 'scheduledDate', 'publishedUrl', 'igPublishStatus',
-              'tiktokPublishStatus', 'sourcePortfolioRef',
+              'tiktokPublishStatus', 'sourcePortfolioRef', 'visualPrompt',
               'views', 'reach', 'nonFollowerPct', 'holdRate3s', 'avgWatchPct',
               'shares', 'saves', 'comments', 'profileVisits', 'newFollows',
               'inboundLeads', 'creatorMinutes', 'updatedAt'
@@ -375,6 +379,9 @@ service cloud.firestore {
                 'stage', 'scheduledDate', 'publishedUrl', 'igPublishStatus', 'tiktokPublishStatus', 'lastEditedBy', 'updatedAt'
               ]) ||
               incoming().diff(existing()).affectedKeys().hasOnly([
+                'visualPrompt', 'lastEditedBy', 'updatedAt'
+              ]) ||
+              incoming().diff(existing()).affectedKeys().hasOnly([
                 'views', 'reach', 'nonFollowerPct', 'holdRate3s', 'avgWatchPct',
                 'shares', 'saves', 'comments', 'profileVisits', 'newFollows',
                 'inboundLeads', 'creatorMinutes', 'lastEditedBy', 'updatedAt'
@@ -384,7 +391,7 @@ service cloud.firestore {
                 'researchSource', 'audienceTier', 'viralTrigger', 'researchInsight',
                 'hook3s', 'body30s', 'cta15s', 'carouselOutline', 'seoCaption', 'hashtags',
                 'driveAssetUrl', 'scheduledDate', 'publishedUrl', 'igPublishStatus',
-                'tiktokPublishStatus', 'sourcePortfolioRef',
+                'tiktokPublishStatus', 'sourcePortfolioRef', 'visualPrompt',
                 'views', 'reach', 'nonFollowerPct', 'holdRate3s', 'avgWatchPct',
                 'shares', 'saves', 'comments', 'profileVisits', 'newFollows',
                 'inboundLeads', 'creatorMinutes', 'updatedAt'

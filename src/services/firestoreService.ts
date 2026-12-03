@@ -343,6 +343,7 @@ function sanitizeContentPayload(
     igPublishStatus: input.igPublishStatus,
     tiktokPublishStatus: input.tiktokPublishStatus,
     sourcePortfolioRef: clampStr(input.sourcePortfolioRef, 120),
+    visualPrompt: clampStr(input.visualPrompt || '', 3000),
     views: clampNum(input.views),
     reach: clampNum(input.reach),
     nonFollowerPct: clampNum(input.nonFollowerPct, 0, 100),
@@ -730,10 +731,14 @@ export function subscribeContentItems(
     q,
     (snapshot) => {
       const list: ContentItem[] = snapshot.docs
-        .map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<ContentItem, 'id'>),
-        }))
+        .map((d) => {
+          const data = d.data() as Omit<ContentItem, 'id'>;
+          return {
+            id: d.id,
+            ...data,
+            visualPrompt: typeof data.visualPrompt === 'string' ? data.visualPrompt : '',
+          };
+        })
         .filter((item) => item.ownerId === workspaceOwnerId);
       list.sort((a, b) => {
         const tA = a.updatedAt?.toMillis?.() ?? 0;

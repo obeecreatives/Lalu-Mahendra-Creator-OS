@@ -219,6 +219,20 @@ export async function requestPostDiagnosis(params: {
   });
 }
 
+export type PhotoPromptFormat = 'carousel-4x5' | 'reels-9x16' | 'product-studio';
+
+export interface PhotoPromptResult {
+  formatSpec: string;
+  aspectRatioFlag: string;
+  mainPromptEn: string;
+  posterHeadlineId: string;
+  posterSubtextId: string;
+  posterBadgeId: string;
+  negativePromptEn: string;
+  combinedReadyPrompt: string;
+  geminiFlowGuideId: string[];
+}
+
 export async function requestCredibleBenchmarks(params: {
   topic: string;
   pillar: string;
@@ -230,3 +244,19 @@ export async function requestCredibleBenchmarks(params: {
     ...params,
   });
 }
+
+export async function requestPhotoPrompt(params: {
+  title: string;
+  visualFormat: PhotoPromptFormat;
+  aestheticPreset: string;
+  targetAccount: string;
+  pillar?: string;
+  contextNote?: string;
+  referenceWork?: string;
+}): Promise<PhotoPromptResult> {
+  return postAi<PhotoPromptResult>({
+    action: 'photo-prompt',
+    ...params,
+  });
+}
+

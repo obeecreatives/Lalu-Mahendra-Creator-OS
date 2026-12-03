@@ -13,6 +13,7 @@ import {
   type RehookResult,
 } from '../services/aiService';
 import { CarouselStudioPreview } from './CarouselStudioPreview';
+import { PhotoPromptDirector } from './PhotoPromptDirector';
 import {
   AUDIENCE_LABELS,
   PILLAR_META,
@@ -67,6 +68,7 @@ const EMPTY_FORM: Omit<ContentItem, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'
   igPublishStatus: 'manual',
   tiktokPublishStatus: 'manual',
   sourcePortfolioRef: '',
+  visualPrompt: '',
   views: 0,
   reach: 0,
   nonFollowerPct: 0,
@@ -117,7 +119,11 @@ export function ContentStudioDrawer({
     setConfirmDelete(false);
     if (item) {
       const { id: _id, ownerId: _ownerId, createdAt: _c, updatedAt: _u, ...rest } = item;
-      setForm(rest);
+      setForm({
+        ...EMPTY_FORM,
+        ...rest,
+        visualPrompt: rest.visualPrompt || '',
+      });
     } else {
       setForm(EMPTY_FORM);
     }
@@ -839,6 +845,38 @@ export function ContentStudioDrawer({
                   title={form.title}
                   targetAccount={form.targetAccount}
                   seoCaption={form.seoCaption}
+                />
+
+                <PhotoPromptDirector
+                  mode="embedded"
+                  initialTitle={form.title}
+                  initialTargetAccount={form.targetAccount}
+                  initialPillarLabel={PILLAR_META[form.pillar].label}
+                  initialContextNote={[
+                    form.hook3s,
+                    form.researchInsight,
+                    form.carouselOutline.split('|')[0] || '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')
+                    .slice(0, 380)}
+                  initialReferenceWork={form.sourcePortfolioRef}
+                  initialVisualFormat={
+                    form.format === 'Carousel'
+                      ? 'carousel-4x5'
+                      : form.format === 'Reels' ||
+                          form.format === 'Collab Reels' ||
+                          form.format === 'TikTok'
+                        ? 'reels-9x16'
+                        : 'product-studio'
+                  }
+                  savedPrompt={form.visualPrompt || ''}
+                  onApplyToCard={(formattedPrompt) =>
+                    setForm((prev) => ({
+                      ...prev,
+                      visualPrompt: formattedPrompt.slice(0, 3000),
+                    }))
+                  }
                 />
 
                 <div>

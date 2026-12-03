@@ -67,13 +67,27 @@ export interface AiBenchmarkInput {
   sourceUrl?: string;
 }
 
+export type PhotoPromptFormat = 'carousel-4x5' | 'reels-9x16' | 'product-studio';
+
+export interface AiPhotoPromptInput {
+  action: 'photo-prompt';
+  title: string;
+  visualFormat: PhotoPromptFormat;
+  aestheticPreset: string;
+  targetAccount: string;
+  pillar?: string;
+  contextNote?: string;
+  referenceWork?: string;
+}
+
 export type AiRequestPayload =
   | AiReframeInput
   | AiScriptInput
   | AiDiagnoseInput
   | AiIngestUrlInput
   | AiRehookInput
-  | AiBenchmarkInput;
+  | AiBenchmarkInput
+  | AiPhotoPromptInput;
 
 export class AiHttpError extends Error {
   statusCode: number;
@@ -1642,6 +1656,172 @@ ATURAN KETAT:
       benchmarks: normalizeBenchmarkRows(synthesized.benchmarks),
       sources: snippets.map((s) => ({ title: s.title, url: s.url })),
     };
+  }
+
+  if (payload.action === 'photo-prompt') {
+    const title = (payload.title || '').trim();
+    if (!title && !(payload.contextNote || '').trim()) {
+      throw new AiHttpError(
+        400,
+        'Isi Judul/Konsep Konten atau catatan objek visual terlebih dahulu sebelum meracik prompt foto.'
+      );
+    }
+
+    const formatGuideMap: Record<
+      PhotoPromptFormat,
+      { label: string; ratio: string; compositionRule: string }
+    > = {
+      'carousel-4x5': {
+        label: 'Poster Carousel 4:5 (Safe-Zone Grid 3:4)',
+        ratio: '4:5',
+        compositionRule:
+          'Vertical 4:5 portrait poster (1080x1350). Keep all hero typography and focal subject centered inside the inner 3:4 Instagram profile-grid safe zone, leaving clean negative space in the upper third or upper-left for Indonesian headline placement.',
+      },
+      'reels-9x16': {
+        label: 'Cover Reels 9:16 (Safe-Zone Feed 3:4)',
+        ratio: '9:16',
+        compositionRule:
+          'Tall 9:16 vertical Reels cover (1080x1920). Place the hero subject and main headline strictly inside the central 3:4 feed-crop safe zone, avoiding the bottom 25% UI caption area and top 15% status bar.',
+      },
+      'product-studio': {
+        label: 'Foto Produk Studio Komersial (1:1 / 4:5)',
+        ratio: '4:5',
+        compositionRule:
+          'High-end commercial product studio photograph (4:5 vertical). Zero CGI plastic look—authentic physical textures, tactile studio props, crisp 85mm telephoto compression, and clean uncluttered studio surface with optional subtle headline space.',
+      },
+    };
+
+    const selectedFormat =
+      formatGuideMap[payload.visualFormat] || formatGuideMap['carousel-4x5'];
+
+    const userPrompt = `Anda adalah Art Director & Commercial Photography Prompt Engineer untuk Lalu Mahendra (@lalumahendra), obeecreatives (@obeecreatives), dan @obeephotography.
+Buat paket prompt foto/poster berkualitas tinggi yang OPTIMAL untuk langsung ditempel ke Aplikasi Gemini atau Google Flow (paket Google AI Pro):
+
+Konsep / Judul: ${title || payload.contextNote}
+Format Target Instagram: ${selectedFormat.label} (Rasio ${selectedFormat.ratio})
+Aturan Komposisi Safe-Zone: ${selectedFormat.compositionRule}
+Preset Gaya & Pencahayaan: ${payload.aestheticPreset || 'Editorial Studio Commercial'}
+Akun Target: ${payload.targetAccount || '@lalumahendra'}
+Pilar Konten: ${payload.pillar || 'Applied Technical Craft / Brand Authority'}
+Konteks / Isi Materi: ${payload.contextNote || 'Visual poster editorial dan fotografi produk berstandar agensi.'}
+${payload.referenceWork ? `Referensi Karya Studio Eksisting: ${payload.referenceWork}` : ''}
+
+ATURAN OUTPUT WAJIB:
+1. "mainPromptEn": WAJIB berbahasa Inggris fotografi/art-direction yang presisi (jenis kamera/lensa seperti 85mm f/2.8 atau 50mm, arah cahaya studio key/rim/fill, tekstur material nyata, palet warna editorial, komposisi ruang negatif safe-zone, serta instruksi eksplisit menaruh teks poster bahasa Indonesia di area negatif jika cocok).
+2. "posterHeadlineId", "posterSubtextId", "posterBadgeId": WAJIB berbahasa Indonesia yang tajam, singkat, dan menjual untuk teks poster.
+3. "negativePromptEn": Daftar kata kunci pengecualian dalam bahasa Inggris agar hasil Gemini/Google Flow bersih dari artefak AI.
+4. "combinedReadyPrompt": Satu blok siap tempel (1-klik) ke Aplikasi Gemini / Google Flow yang menggabungkan mainPromptEn + rasio aspek (${selectedFormat.ratio}) + teks poster Indonesia persis dalam tanda kutip + instruksi "Avoid: ..." dari negativePromptEn.
+5. "geminiFlowGuideId": 3 poin panduan singkat berbahasa Indonesia cara mengeksekusi prompt ini di Aplikasi Gemini / Google Flow (termasuk tips unggah foto referensi jika ada referensi karya studio).`;
+
+    const buildNormalizedPhotoPrompt = (raw: Record<string, unknown>) => {
+      const mainPromptEn = String(raw.mainPromptEn || '').trim();
+      const posterHeadlineId = String(raw.posterHeadlineId || '').trim().slice(0, 120);
+      const posterSubtextId = String(raw.posterSubtextId || '').trim().slice(0, 200);
+      const posterBadgeId = String(raw.posterBadgeId || '').trim().slice(0, 60);
+      const negativePromptEn = String(raw.negativePromptEn || '').trim();
+      const rawCombined = String(raw.combinedReadyPrompt || '').trim();
+      const combinedReadyPrompt =
+        rawCombined ||
+        `Create a ${selectedFormat.ratio} image: ${mainPromptEn}\n\nIndonesian Poster Text Overlay:\n- Badge: "${posterBadgeId}"\n- Headline: "${posterHeadlineId}"\n- Subtext: "${posterSubtextId}"\n\nAvoid: ${negativePromptEn}`;
+
+      const tipsRaw = Array.isArray(raw.geminiFlowGuideId) ? raw.geminiFlowGuideId : [];
+      const geminiFlowGuideId = tipsRaw
+        .map((t) => String(t || '').trim())
+        .filter(Boolean)
+        .slice(0, 4);
+
+      return {
+        formatSpec: String(raw.formatSpec || selectedFormat.label).trim(),
+        aspectRatioFlag: selectedFormat.ratio,
+        mainPromptEn,
+        posterHeadlineId,
+        posterSubtextId,
+        posterBadgeId,
+        negativePromptEn,
+        combinedReadyPrompt,
+        geminiFlowGuideId,
+      };
+    };
+
+    return executeJsonAiTask({
+      buildGeminiParams: (model, thinkingLevel) => ({
+        model,
+        contents: userPrompt,
+        config: {
+          systemInstruction: CREATOR_PERSONA,
+          thinkingConfig: { thinkingLevel },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              formatSpec: {
+                type: Type.STRING,
+                description: 'Spesifikasi singkat format dan safe-zone IG.',
+              },
+              mainPromptEn: {
+                type: Type.STRING,
+                description:
+                  'Prompt art direction fotografi/poster lengkap dalam bahasa Inggris akurat.',
+              },
+              posterHeadlineId: {
+                type: Type.STRING,
+                description: 'Headline poster singkat berbahasa Indonesia (maks 7 kata).',
+              },
+              posterSubtextId: {
+                type: Type.STRING,
+                description: 'Subheadline pendek berbahasa Indonesia (maks 14 kata).',
+              },
+              posterBadgeId: {
+                type: Type.STRING,
+                description: 'Label kicker/CTA pendek berbahasa Indonesia.',
+              },
+              negativePromptEn: {
+                type: Type.STRING,
+                description: 'Daftar pengecualian visual dalam bahasa Inggris.',
+              },
+              combinedReadyPrompt: {
+                type: Type.STRING,
+                description:
+                  'Blok prompt lengkap siap tempel 1-klik ke Aplikasi Gemini / Google Flow.',
+              },
+              geminiFlowGuideId: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: '3 poin panduan praktis di Aplikasi Gemini / Google Flow.',
+              },
+            },
+            required: [
+              'formatSpec',
+              'mainPromptEn',
+              'posterHeadlineId',
+              'posterSubtextId',
+              'posterBadgeId',
+              'negativePromptEn',
+              'combinedReadyPrompt',
+              'geminiFlowGuideId',
+            ],
+          },
+        },
+      }),
+      parseGeminiText: (rawText) => buildNormalizedPhotoPrompt(extractJsonObject(rawText)),
+      backupTask: {
+        userPrompt,
+        jsonContract: `{
+  "formatSpec": "${selectedFormat.label}",
+  "mainPromptEn": "detailed English commercial photography and poster art-direction prompt with lens, lighting, tactile props, and safe-zone negative space",
+  "posterHeadlineId": "headline poster bahasa Indonesia maks 7 kata",
+  "posterSubtextId": "subheadline bahasa Indonesia maks 14 kata",
+  "posterBadgeId": "label badge singkat Indonesia",
+  "negativePromptEn": "plastic AI skin, distorted typography, messy background, harsh flash glare, watermarks",
+  "combinedReadyPrompt": "full 1-click copyable prompt for Gemini App / Google Flow combining English visual prompt, aspect ratio ${selectedFormat.ratio}, Indonesian text quotes, and Avoid list",
+  "geminiFlowGuideId": [
+    "tips 1 cara pilih rasio atau mode gambar di Gemini / Google Flow",
+    "tips 2 cara memakai referensi foto studio jika ada",
+    "tips 3 cara verifikasi keterbacaan teks Indonesia"
+  ]
+}`,
+      },
+    }).then((res) => buildNormalizedPhotoPrompt(res as Record<string, unknown>));
   }
 
   throw new AiHttpError(400, 'Aksi AI tidak dikenali.');

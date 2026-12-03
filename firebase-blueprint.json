@@ -209,6 +209,11 @@
           "type": "string",
           "maxLength": 120
         },
+        "visualPrompt": {
+          "type": "string",
+          "maxLength": 3000,
+          "description": "Optional saved Google AI Pro photo/poster art-direction prompt for design team and Gemini/Google Flow."
+        },
         "views": { "type": "number" },
         "reach": { "type": "number" },
         "nonFollowerPct": { "type": "number" },
