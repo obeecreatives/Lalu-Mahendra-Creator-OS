@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react';
-import { Copy, Sparkles, Trash2, X } from 'lucide-react';
+import { Copy, RotateCcw, Sparkles, Trash2, X } from 'lucide-react';
 import {
   requestAngleReframe,
   requestPostDiagnosis,
+  requestRehooks,
   requestScriptPack,
   type AiDiagnosisResult,
   type ReframedAngle,
+  type RehookResult,
 } from '../services/aiService';
+import { CarouselStudioPreview } from './CarouselStudioPreview';
 import {
   AUDIENCE_LABELS,
   PILLAR_META,
@@ -91,6 +94,7 @@ export function ContentStudioDrawer({
   const [aiError, setAiError] = useState<string | null>(null);
   const [reframeOptions, setReframeOptions] = useState<ReframedAngle[]>([]);
   const [aiDiagnosis, setAiDiagnosis] = useState<AiDiagnosisResult | null>(null);
+  const [rehookResult, setRehookResult] = useState<RehookResult | null>(null);
   const [copiedLabel, setCopiedLabel] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -100,6 +104,7 @@ export function ContentStudioDrawer({
     setAiError(null);
     setReframeOptions([]);
     setAiDiagnosis(null);
+    setRehookResult(null);
     setConfirmDelete(false);
     if (item) {
       const { id: _id, ownerId: _ownerId, createdAt: _c, updatedAt: _u, ...rest } = item;
@@ -215,6 +220,31 @@ export function ContentStudioDrawer({
       setAiDiagnosis(result);
     } catch (err) {
       setAiError(err instanceof Error ? err.message : 'Gagal menganalisis performa.');
+    } finally {
+      setAiLoading(null);
+    }
+  };
+
+  const handleAiGenerateRehooks = async () => {
+    if (!form.title.trim()) {
+      setAiError('Isi Judul Konten terlebih dahulu untuk membuat variasi re-hook.');
+      return;
+    }
+    setAiError(null);
+    setAiLoading('rehook');
+    try {
+      const result = await requestRehooks({
+        title: form.title,
+        pillar: PILLAR_META[form.pillar].label,
+        currentHook: form.hook3s,
+        diagnosis: aiDiagnosis?.diagnosis || evalMetrics.recommendation,
+        holdRate3s: form.holdRate3s,
+        views: form.views,
+        shares: form.shares,
+      });
+      setRehookResult(result);
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : 'Gagal membuat variasi re-hook.');
     } finally {
       setAiLoading(null);
     }
@@ -601,6 +631,13 @@ export function ContentStudioDrawer({
                   />
                 </div>
 
+                <CarouselStudioPreview
+                  outline={form.carouselOutline}
+                  title={form.title}
+                  targetAccount={form.targetAccount}
+                  seoCaption={form.seoCaption}
+                />
+
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
                     <label className="text-xs font-semibold uppercase tracking-wider text-stone-600">
@@ -786,7 +823,7 @@ export function ContentStudioDrawer({
                   {evalMetrics.recommendation}
                 </p>
 
-                <div className="pt-3 border-t border-stone-100 flex flex-wrap items-center gap-3">
+                <div className="pt-3 border-t border-stone-100 flex flex-wrap items-center gap-2.5">
                   <button
                     type="button"
                     disabled={aiLoading !== null}
@@ -798,6 +835,24 @@ export function ContentStudioDrawer({
                       {aiLoading === 'diagnose'
                         ? 'Menganalisis Angka...'
                         : 'Analisis Mendalam AI Coach'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={aiLoading !== null}
+                    onClick={() => void handleAiGenerateRehooks()}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 ${
+                      form.holdRate3s > 0 && form.holdRate3s < 55
+                        ? 'text-white bg-[#1E3A8A] hover:bg-[#172D6B]'
+                        : 'text-stone-800 bg-white border border-stone-300 hover:bg-stone-50'
+                    }`}
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>
+                      {aiLoading === 'rehook'
+                        ? 'Meracik Re-Hook...'
+                        : 'Organic Re-Hook (3 Variasi)'}
                     </span>
                   </button>
 
@@ -844,6 +899,93 @@ export function ContentStudioDrawer({
                         Usulan Episode Berikutnya: {aiDiagnosis.followUpEpisodeTitle}
                       </p>
                       <p className="italic mt-0.5">Hook: &ldquo;{aiDiagnosis.followUpHook}&rdquo;</p>
+                    </div>
+                  </div>
+                )}
+
+                {rehookResult && (
+                  <div className="p-4 bg-[#FBF9F5] border border-stone-200 space-y-3">
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-wider text-[#1E3A8A]">
+                        Organic Re-Hook Generator · 3 Variasi Pembuka 0–3 Detik
+                      </p>
+                      {rehookResult.diagnosisNote && (
+                        <p className="text-xs text-stone-600 mt-0.5">
+                          {rehookResult.diagnosisNote}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="space-y-2.5">
+                      {rehookResult.rehooks.map((rh, idx) => (
+                        <div
+                          key={idx}
+                          className="p-3.5 bg-white border border-stone-200 space-y-2"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-[#1E3A8A]">
+                              Opsi {idx + 1} · {rh.style}
+                            </span>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setForm((prev) => ({
+                                    ...prev,
+                                    hook3s: rh.hook3s.slice(0, 400),
+                                  }));
+                                  setActiveTab('script');
+                                }}
+                                className="text-xs font-medium text-stone-700 underline hover:text-stone-900 cursor-pointer"
+                              >
+                                Pakai di Kartu Ini
+                              </button>
+                              {item && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    void onCreateFollowUp({
+                                      ...EMPTY_FORM,
+                                      title: `${form.title} (Re-Hook: ${rh.style})`.slice(0, 160),
+                                      pillar: form.pillar,
+                                      targetAccount: form.targetAccount,
+                                      format: form.format,
+                                      stage: 'script',
+                                      researchSource: `Re-Hook dari: ${form.title} (Hold ${form.holdRate3s}%)`.slice(
+                                        0,
+                                        240
+                                      ),
+                                      audienceTier: form.audienceTier,
+                                      viralTrigger: form.viralTrigger,
+                                      researchInsight: `${rh.whyStronger}\nArahan Visual 0–3 dtk: ${rh.visualCue}`.slice(
+                                        0,
+                                        1000
+                                      ),
+                                      hook3s: rh.hook3s.slice(0, 400),
+                                      body30s: form.body30s,
+                                      cta15s: form.cta15s,
+                                      carouselOutline: form.carouselOutline,
+                                      seoCaption: form.seoCaption,
+                                      hashtags: form.hashtags,
+                                    });
+                                  }}
+                                  className="px-2.5 py-1 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-[#172D6B] cursor-pointer"
+                                >
+                                  Buat Episode Re-Hook
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          <p className="text-xs sm:text-sm font-medium text-stone-900 italic">
+                            &ldquo;{rh.hook3s}&rdquo;
+                          </p>
+                          <p className="text-xs text-stone-700">
+                            <strong>Visual 0–3 dtk:</strong> {rh.visualCue}
+                          </p>
+                          <p className="text-xs text-stone-500">{rh.whyStronger}</p>
+                        </div>
+                      ))}
                     </div>
                   </div>
                 )}

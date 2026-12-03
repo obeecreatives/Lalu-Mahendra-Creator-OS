@@ -5,6 +5,8 @@ import {
   type GenerateContentParameters,
   type GenerateContentResponse,
 } from '@google/genai';
+import dns from 'dns/promises';
+import net from 'net';
 
 export interface AiReframeInput {
   action: 'reframe';
@@ -40,7 +42,29 @@ export interface AiDiagnoseInput {
   newFollows: number;
 }
 
-export type AiRequestPayload = AiReframeInput | AiScriptInput | AiDiagnoseInput;
+export interface AiIngestUrlInput {
+  action: 'ingest-url';
+  url: string;
+  pillar: string;
+}
+
+export interface AiRehookInput {
+  action: 'rehook';
+  title: string;
+  pillar: string;
+  currentHook: string;
+  diagnosis: string;
+  holdRate3s: number;
+  views: number;
+  shares: number;
+}
+
+export type AiRequestPayload =
+  | AiReframeInput
+  | AiScriptInput
+  | AiDiagnoseInput
+  | AiIngestUrlInput
+  | AiRehookInput;
 
 export class AiHttpError extends Error {
   statusCode: number;
@@ -234,9 +258,10 @@ export function formatReadableAiError(err: unknown): { statusCode: number; messa
 
 async function generateWithRetryAndFallback(
   ai: GoogleGenAI,
-  buildParams: (model: string, thinkingLevel: ThinkingLevel) => GenerateContentParameters
+  buildParams: (model: string, thinkingLevel: ThinkingLevel) => GenerateContentParameters,
+  budgetMs = TOTAL_SERVER_BUDGET_MS
 ): Promise<GenerateContentResponse> {
-  const deadline = Date.now() + TOTAL_SERVER_BUDGET_MS;
+  const deadline = Date.now() + budgetMs;
   let lastError: unknown;
 
   for (let i = 0; i < ATTEMPT_PLAN.length; i++) {
@@ -265,6 +290,163 @@ async function generateWithRetryAndFallback(
 
   const formatted = formatReadableAiError(lastError);
   throw new AiHttpError(formatted.statusCode, formatted.message);
+}
+
+function isDisallowedIpAddress(ip: string): boolean {
+  if (net.isIPv4(ip)) {
+    const parts = ip.split('.').map(Number);
+    if (parts.length !== 4 || parts.some(Number.isNaN)) return true;
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+    if (a >= 224) return true; // Multicast / reserved
+    return false;
+  }
+
+  if (net.isIPv6(ip)) {
+    const lower = ip.toLowerCase();
+    if (lower === '::1' || lower === '::') return true;
+    if (lower.startsWith('fc') || lower.startsWith('fd')) return true; // Unique local
+    if (lower.startsWith('fe80:')) return true; // Link-local
+    if (lower.startsWith('::ffff:')) {
+      return isDisallowedIpAddress(lower.slice(7));
+    }
+    return false;
+  }
+
+  return true;
+}
+
+async function validatePublicHttpUrl(rawUrl: string): Promise<URL> {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed || trimmed.length > 1000) {
+    throw new AiHttpError(400, 'Masukkan URL artikel atau referensi yang valid (maks. 1000 karakter).');
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new AiHttpError(400, 'Format URL tidak valid. Gunakan awalan https:// atau http://.');
+  }
+
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new AiHttpError(400, 'Hanya URL publik berawalan https:// atau http:// yang didukung.');
+  }
+
+  const hostname = parsed.hostname.toLowerCase();
+  if (
+    !hostname ||
+    hostname === 'localhost' ||
+    hostname.endsWith('.local') ||
+    hostname.endsWith('.internal') ||
+    hostname === 'metadata.google.internal'
+  ) {
+    throw new AiHttpError(400, 'Alamat URL internal atau lokal tidak diizinkan.');
+  }
+
+  if (net.isIP(hostname)) {
+    if (isDisallowedIpAddress(hostname)) {
+      throw new AiHttpError(400, 'Alamat IP privat atau lokal tidak diizinkan.');
+    }
+    return parsed;
+  }
+
+  try {
+    const records = await dns.lookup(hostname, { all: true });
+    if (!records || records.length === 0) {
+      throw new AiHttpError(400, 'Domain pada URL tersebut tidak ditemukan.');
+    }
+    for (const rec of records) {
+      if (isDisallowedIpAddress(rec.address)) {
+        throw new AiHttpError(400, 'Alamat tujuan URL mengarah ke jaringan privat dan ditolak.');
+      }
+    }
+  } catch (err) {
+    if (err instanceof AiHttpError) throw err;
+    throw new AiHttpError(400, 'Domain URL tidak dapat diverifikasi. Periksa kembali tautan Anda.');
+  }
+
+  return parsed;
+}
+
+function htmlToReadableText(html: string): { pageTitle: string; text: string } {
+  const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  const pageTitle = (titleMatch?.[1] || '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 180);
+
+  const metaDescMatch = html.match(
+    /<meta[^>]+name=["']description["'][^>]+content=["']([\s\S]*?)["'][^>]*>/i
+  );
+  const metaDesc = (metaDescMatch?.[1] || '').replace(/\s+/g, ' ').trim();
+
+  const stripped = html
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<noscript[\s\S]*?<\/noscript>/gi, ' ')
+    .replace(/<svg[\s\S]*?<\/svg>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const combined = [metaDesc, stripped].filter(Boolean).join('\n\n').slice(0, 5500);
+  return { pageTitle, text: combined };
+}
+
+async function fetchPublicPageText(url: URL): Promise<{ pageTitle: string; text: string } | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2800);
+  try {
+    const res = await fetch(url.toString(), {
+      method: 'GET',
+      redirect: 'manual',
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (compatible; CreatorOSResearchBot/1.0)',
+        Accept: 'text/html,application/xhtml+xml,text/plain;q=0.9',
+      },
+    });
+    if (!res.ok) return null;
+
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    if (!contentType.includes('text/') && !contentType.includes('xhtml')) {
+      return null;
+    }
+
+    const raw = await res.text();
+    const truncatedHtml = raw.slice(0, 140_000);
+    const extracted = htmlToReadableText(truncatedHtml);
+    if (extracted.text.length < 180) return null;
+    return extracted;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function extractJsonObject(rawText: string | undefined): Record<string, unknown> {
+  const trimmed = (rawText ?? '{}').trim();
+  try {
+    return JSON.parse(trimmed) as Record<string, unknown>;
+  } catch {
+    const start = trimmed.indexOf('{');
+    const end = trimmed.lastIndexOf('}');
+    if (start !== -1 && end > start) {
+      return JSON.parse(trimmed.slice(start, end + 1)) as Record<string, unknown>;
+    }
+    throw new AiHttpError(502, 'Format respons AI dari halaman URL tidak terbaca sebagai JSON.');
+  }
 }
 
 export async function handleAiRequest(payload: AiRequestPayload) {
@@ -315,6 +497,160 @@ Sumber Riset / Konteks: ${payload.researchSource || 'Observasi lapangan studio &
     return JSON.parse((response.text ?? '{}').trim());
   }
 
+  if (payload.action === 'ingest-url') {
+    const validatedUrl = await validatePublicHttpUrl(payload.url);
+    const fetched = await fetchPublicPageText(validatedUrl);
+
+    if (fetched) {
+      const response = await generateWithRetryAndFallback(
+        ai,
+        (model, thinkingLevel) => ({
+          model,
+          contents: `Serap intisari dari halaman web berikut dan ubah menjadi bahan riset konten berotoritas tinggi untuk Lalu Mahendra:
+URL Sumber: ${validatedUrl.toString()}
+Judul Halaman: ${fetched.pageTitle || validatedUrl.hostname}
+Pilar Target: ${payload.pillar}
+
+Cuplikan Konten Halaman:
+"""
+${fetched.text}
+"""
+
+Tugas:
+1. Rangkum "sourceTitle" singkat (maks 100 karakter) dan "summaryInsight" tajam (2-3 kalimat berisi fakta/temuan inti dari halaman tersebut yang relevan bagi kreator, fotografer komersial, atau UMKM).
+2. Ciptakan 3 angle konten ("angles") khas Creative Director & Mentor yang membingkai ulang temuan artikel/halaman tersebut tanpa menjiplak mentah.`,
+          config: {
+            systemInstruction: CREATOR_PERSONA,
+            thinkingConfig: { thinkingLevel },
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                sourceTitle: { type: Type.STRING, description: 'Judul singkat sumber artikel/halaman.' },
+                summaryInsight: {
+                  type: Type.STRING,
+                  description: 'Ringkasan insight utama 2-3 kalimat dari URL.',
+                },
+                angles: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      title: { type: Type.STRING, description: 'Judul ringkas konten.' },
+                      hook3s: {
+                        type: Type.STRING,
+                        description: 'Kalimat pembuka 3 detik pertama tanpa basa-basi.',
+                      },
+                      angleType: {
+                        type: Type.STRING,
+                        description: 'Tipe angle: Kontrarian, Bedah Kasus, atau Dampak Komersial.',
+                      },
+                      whyItWorks: {
+                        type: Type.STRING,
+                        description: 'Alasan psikologis & algoritmik mengapa angle ini kuat.',
+                      },
+                    },
+                    required: ['title', 'hook3s', 'angleType', 'whyItWorks'],
+                  },
+                },
+              },
+              required: ['sourceTitle', 'summaryInsight', 'angles'],
+            },
+          },
+        }),
+        6400
+      );
+      return JSON.parse((response.text ?? '{}').trim());
+    }
+
+    // Fallback: use Gemini built-in urlContext tool for JS-rendered / protected pages
+    const response = await generateWithRetryAndFallback(
+      ai,
+      (model, thinkingLevel) => ({
+        model,
+        contents: `Baca isi URL berikut: ${validatedUrl.toString()}
+Pilar Target: ${payload.pillar}
+
+Kembalikan HANYA JSON murni (tanpa markdown code block) dengan struktur persis:
+{
+  "sourceTitle": "judul singkat halaman",
+  "summaryInsight": "ringkasan 2-3 kalimat temuan inti dari URL",
+  "angles": [
+    {
+      "title": "judul konten",
+      "hook3s": "kalimat pembuka 3 detik pertama tanpa basa-basi",
+      "angleType": "Kontrarian / Bedah Kasus / Dampak Komersial",
+      "whyItWorks": "alasan psikologis & algoritmik"
+    }
+  ]
+}
+Berikan tepat 3 objek dalam array angles.`,
+        config: {
+          systemInstruction: CREATOR_PERSONA,
+          thinkingConfig: { thinkingLevel },
+          tools: [{ urlContext: {} }],
+        },
+      }),
+      8200
+    );
+    return extractJsonObject(response.text);
+  }
+
+  if (payload.action === 'rehook') {
+    const response = await generateWithRetryAndFallback(ai, (model, thinkingLevel) => ({
+      model,
+      contents: `Buat 3 variasi Hook 0–3 Detik (Organic Re-Hook) untuk memperbaiki atau memaksimalkan ulang konten berikut:
+Judul Topik: ${payload.title}
+Pilar: ${payload.pillar}
+Hook Lama: "${payload.currentHook || 'Belum ada hook tertulis'}"
+Performa Saat Ini: Views ${payload.views}, 3s Hold Rate ${payload.holdRate3s}%, DM Shares ${payload.shares}
+Diagnosa: ${payload.diagnosis || 'Perlu pembukaan visual & kalimat 3 detik pertama yang lebih menghentikan scroll'}
+
+Setiap variasi harus berbeda pendekatan (misal: Kontras Visual Langsung, Klaim Kontrarian, dan Studi Angka/Kerugian Nyata) serta menyertakan arahan visual frame pertama (visualCue).`,
+      config: {
+        systemInstruction: CREATOR_PERSONA,
+        thinkingConfig: { thinkingLevel },
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            diagnosisNote: {
+              type: Type.STRING,
+              description: 'Catatan singkat 1 kalimat kenapa hook lama perlu diganti/diuji ulang.',
+            },
+            rehooks: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  style: {
+                    type: Type.STRING,
+                    description: 'Gaya re-hook, misal Kontras Visual, Kontrarian, atau Angka Nyata.',
+                  },
+                  hook3s: {
+                    type: Type.STRING,
+                    description: 'Kalimat verbal 0-3 detik pertama tanpa basa-basi.',
+                  },
+                  visualCue: {
+                    type: Type.STRING,
+                    description: 'Arahan visual frame detik 0-3 yang wajib tampil di layar.',
+                  },
+                  whyStronger: {
+                    type: Type.STRING,
+                    description: 'Alasan kenapa variasi ini meningkatkan 3s Hold Rate.',
+                  },
+                },
+                required: ['style', 'hook3s', 'visualCue', 'whyStronger'],
+              },
+            },
+          },
+          required: ['diagnosisNote', 'rehooks'],
+        },
+      },
+    }));
+    return JSON.parse((response.text ?? '{}').trim());
+  }
+
   if (payload.action === 'script') {
     const response = await generateWithRetryAndFallback(ai, (model, thinkingLevel) => ({
       model,
@@ -352,7 +688,7 @@ Pemicu Utama: ${payload.viralTrigger}`,
             carouselOutline: {
               type: Type.STRING,
               description:
-                'Turunan 1-to-Many: Kerangka 5 slide Carousel Instagram yang siap didesain tim.',
+                'Turunan 1-to-Many: Kerangka 5 slide Carousel Instagram dipisahkan tanda | (Slide 1: ... | Slide 2: ...).',
             },
             seoCaption: {
               type: Type.STRING,

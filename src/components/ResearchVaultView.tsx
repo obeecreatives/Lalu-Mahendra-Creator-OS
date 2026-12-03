@@ -1,6 +1,10 @@
 import { useState } from 'react';
-import { FolderPlus, Plus, Search, Sparkles } from 'lucide-react';
-import { requestAngleReframe, type ReframedAngle } from '../services/aiService';
+import { FolderPlus, Globe, Plus, Search, Sparkles } from 'lucide-react';
+import {
+  requestAngleReframe,
+  requestUrlIngest,
+  type ReframedAngle,
+} from '../services/aiService';
 import {
   AUDIENCE_LABELS,
   PILLAR_META,
@@ -30,12 +34,19 @@ export function ResearchVaultView({
 }: ResearchVaultViewProps) {
   const [search, setSearch] = useState('');
   const [pillarFilter, setPillarFilter] = useState<'all' | PillarId>('all');
+  const [captureMode, setCaptureMode] = useState<'topic' | 'url'>('topic');
   const [rawTopic, setRawTopic] = useState('');
   const [rawSource, setRawSource] = useState('');
+  const [sourceUrl, setSourceUrl] = useState('');
   const [rawPillar, setRawPillar] = useState<PillarId>('pilar-3');
   const [loadingAi, setLoadingAi] = useState(false);
   const [importingBatch, setImportingBatch] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
+  const [urlSummary, setUrlSummary] = useState<{
+    sourceTitle: string;
+    summaryInsight: string;
+    url: string;
+  } | null>(null);
   const [angles, setAngles] = useState<ReframedAngle[]>([]);
 
   const filtered = items.filter((item) => {
@@ -51,16 +62,31 @@ export function ResearchVaultView({
 
   const handleGenerateAngles = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!rawTopic.trim()) return;
     setLoadingAi(true);
     setAiError(null);
     try {
-      const res = await requestAngleReframe({
-        rawTopic,
-        pillar: PILLAR_META[rawPillar].label,
-        researchSource: rawSource || 'Observasi studio & mentoring',
-      });
-      setAngles(res.angles || []);
+      if (captureMode === 'url') {
+        if (!sourceUrl.trim()) return;
+        const res = await requestUrlIngest({
+          url: sourceUrl.trim(),
+          pillar: PILLAR_META[rawPillar].label,
+        });
+        setUrlSummary({
+          sourceTitle: res.sourceTitle || 'Referensi Web',
+          summaryInsight: res.summaryInsight || '',
+          url: sourceUrl.trim(),
+        });
+        setAngles(res.angles || []);
+      } else {
+        if (!rawTopic.trim()) return;
+        const res = await requestAngleReframe({
+          rawTopic,
+          pillar: PILLAR_META[rawPillar].label,
+          researchSource: rawSource || 'Observasi studio & mentoring',
+        });
+        setUrlSummary(null);
+        setAngles(res.angles || []);
+      }
     } catch (err) {
       setAiError(err instanceof Error ? err.message : 'Gagal menjalankan AI Reframer.');
     } finally {
@@ -113,58 +139,133 @@ export function ResearchVaultView({
         </div>
       </div>
 
-      {/* Creative Director Angle Reframer Bar */}
+      {/* Creative Director Angle Reframer & URL Ingest Bar */}
       <form
         onSubmit={handleGenerateAngles}
         className="p-4 sm:p-6 bg-[#F4F0E8]/70 border border-stone-200 space-y-4"
       >
-        <div>
-          <h2 className="font-serif text-lg font-semibold text-stone-900">
-            Quick Capture &amp; Creative Director Reframer (AI)
-          </h2>
-          <p className="text-xs text-stone-600 mt-0.5">
-            Masukkan topik mentah dari kelas MJC, revisi klien, atau tips teknis foto/video—AI akan
-            mengubahnya menjadi 3 sudut pandang berotoritas tinggi siap rekam.
-          </p>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="font-serif text-lg font-semibold text-stone-900">
+              Quick Capture, Riset URL &amp; Director Reframer (AI)
+            </h2>
+            <p className="text-xs text-stone-600 mt-0.5">
+              Masukkan topik mentah dari kelas/klien atau tempel link artikel referensi—AI meracik
+              intisari riset dan 3 angle siap rekam.
+            </p>
+          </div>
+
+          <div className="inline-flex border border-stone-300 bg-white self-start shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setCaptureMode('topic');
+                setAiError(null);
+              }}
+              className={`px-3 py-1.5 text-xs font-medium cursor-pointer transition-colors ${
+                captureMode === 'topic'
+                  ? 'bg-[#1E3A8A] text-white'
+                  : 'text-stone-700 hover:bg-stone-50'
+              }`}
+            >
+              Ide Mentah / Kasus
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCaptureMode('url');
+                setAiError(null);
+              }}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium cursor-pointer transition-colors border-l border-stone-300 ${
+                captureMode === 'url'
+                  ? 'bg-[#1E3A8A] text-white'
+                  : 'text-stone-700 hover:bg-stone-50'
+              }`}
+            >
+              <Globe className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Analisis Link / URL</span>
+            </button>
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr_auto] gap-3">
-          <input
-            type="text"
-            value={rawTopic}
-            onChange={(e) => setRawTopic(e.target.value)}
-            placeholder="Ide mentah (misal: Tips lighting produk botol biar gak mantul)"
-            className="px-3.5 py-2.5 bg-white border border-stone-300 text-base sm:text-sm text-stone-900 focus:outline-none focus:border-[#1E3A8A]"
-          />
-          <input
-            type="text"
-            value={rawSource}
-            onChange={(e) => setRawSource(e.target.value)}
-            placeholder="Sumber riset / kasus"
-            className="px-3.5 py-2.5 bg-white border border-stone-300 text-base sm:text-sm text-stone-900 focus:outline-none focus:border-[#1E3A8A]"
-          />
-          <select
-            value={rawPillar}
-            onChange={(e) => setRawPillar(e.target.value as PillarId)}
-            className="px-3 py-2.5 bg-white border border-stone-300 text-base sm:text-sm text-stone-900 focus:outline-none focus:border-[#1E3A8A]"
-          >
-            {(Object.keys(PILLAR_META) as PillarId[]).map((pid) => (
-              <option key={pid} value={pid}>
-                {PILLAR_META[pid].shortLabel}
-              </option>
-            ))}
-          </select>
-          <button
-            type="submit"
-            disabled={loadingAi || !rawTopic.trim()}
-            className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-white bg-stone-900 hover:bg-stone-800 disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap min-h-[44px]"
-          >
-            <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{loadingAi ? 'Meracik...' : 'Ubah ke Angle Director'}</span>
-          </button>
-        </div>
+        {captureMode === 'topic' ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr_auto] gap-3">
+            <input
+              type="text"
+              value={rawTopic}
+              onChange={(e) => setRawTopic(e.target.value)}
+              placeholder="Ide mentah (misal: Tips lighting produk botol biar gak mantul)"
+              className="px-3.5 py-2.5 bg-white border border-stone-300 text-base sm:text-sm text-stone-900 focus:outline-none focus:border-[#1E3A8A]"
+            />
+            <input
+              type="text"
+              value={rawSource}
+              onChange={(e) => setRawSource(e.target.value)}
+              placeholder="Sumber riset / kasus"
+              className="px-3.5 py-2.5 bg-white border border-stone-300 text-base sm:text-sm text-stone-900 focus:outline-none focus:border-[#1E3A8A]"
+            />
+            <select
+              value={rawPillar}
+              onChange={(e) => setRawPillar(e.target.value as PillarId)}
+              className="px-3 py-2.5 bg-white border border-stone-300 text-base sm:text-sm text-stone-900 focus:outline-none focus:border-[#1E3A8A]"
+            >
+              {(Object.keys(PILLAR_META) as PillarId[]).map((pid) => (
+                <option key={pid} value={pid}>
+                  {PILLAR_META[pid].shortLabel}
+                </option>
+              ))}
+            </select>
+            <button
+              type="submit"
+              disabled={loadingAi || !rawTopic.trim()}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-white bg-stone-900 hover:bg-stone-800 disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap min-h-[44px]"
+            >
+              <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{loadingAi ? 'Meracik...' : 'Ubah ke Angle Director'}</span>
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-[1.8fr_1fr_auto] gap-3">
+            <input
+              type="url"
+              value={sourceUrl}
+              onChange={(e) => setSourceUrl(e.target.value)}
+              placeholder="Tempel tautan artikel / blog / berita industri (https://...)"
+              className="px-3.5 py-2.5 bg-white border border-stone-300 text-base sm:text-sm text-stone-900 focus:outline-none focus:border-[#1E3A8A]"
+            />
+            <select
+              value={rawPillar}
+              onChange={(e) => setRawPillar(e.target.value as PillarId)}
+              className="px-3 py-2.5 bg-white border border-stone-300 text-base sm:text-sm text-stone-900 focus:outline-none focus:border-[#1E3A8A]"
+            >
+              {(Object.keys(PILLAR_META) as PillarId[]).map((pid) => (
+                <option key={pid} value={pid}>
+                  {PILLAR_META[pid].shortLabel}
+                </option>
+              ))}
+            </select>
+            <button
+              type="submit"
+              disabled={loadingAi || !sourceUrl.trim()}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-white bg-stone-900 hover:bg-stone-800 disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap min-h-[44px]"
+            >
+              <Globe className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{loadingAi ? 'Menyerap URL...' : 'Serap URL & Racik Angle'}</span>
+            </button>
+          </div>
+        )}
 
         {aiError && <p className="text-xs text-red-700">{aiError}</p>}
+
+        {urlSummary && (
+          <div className="p-4 bg-white border border-stone-200 space-y-1.5">
+            <p className="text-[11px] uppercase tracking-wider text-[#1E3A8A] font-semibold">
+              Intisari Riset URL · {urlSummary.sourceTitle}
+            </p>
+            <p className="text-xs text-stone-700 leading-relaxed">{urlSummary.summaryInsight}</p>
+            <p className="text-[11px] text-stone-500 truncate">Sumber: {urlSummary.url}</p>
+          </div>
+        )}
 
         {angles.length > 0 && (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-3 border-t border-stone-200">
@@ -188,6 +289,13 @@ export function ResearchVaultView({
                 <button
                   type="button"
                   onClick={() => {
+                    const resolvedSource = urlSummary
+                      ? `${urlSummary.sourceTitle} (${urlSummary.url})`
+                      : rawSource || `Reframe AI dari: ${rawTopic}`;
+                    const resolvedInsight = urlSummary
+                      ? `${urlSummary.summaryInsight} ${ang.whyItWorks}`.trim()
+                      : ang.whyItWorks;
+
                     void onQuickCreateFromAngle({
                       title: ang.title,
                       pillar: rawPillar,
@@ -197,10 +305,10 @@ export function ResearchVaultView({
                           : '@lalumahendra',
                       format: rawPillar === 'pilar-3' ? 'Collab Reels' : 'Reels',
                       stage: 'script',
-                      researchSource: rawSource || `Reframe AI dari: ${rawTopic}`,
+                      researchSource: resolvedSource.slice(0, 240),
                       audienceTier: rawPillar === 'pilar-1' ? 'lapis-2' : 'lapis-1',
                       viralTrigger: rawPillar === 'pilar-2' ? 'Discussion' : 'DM Shares',
-                      researchInsight: ang.whyItWorks,
+                      researchInsight: resolvedInsight.slice(0, 1000),
                       hook3s: ang.hook3s,
                       body30s: '',
                       cta15s: '',
@@ -227,8 +335,10 @@ export function ResearchVaultView({
                       creatorMinutes: 30,
                     });
                     setAngles([]);
+                    setUrlSummary(null);
                     setRawTopic('');
                     setRawSource('');
+                    setSourceUrl('');
                   }}
                   className="w-full py-2.5 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-[#172D6B] cursor-pointer min-h-[40px]"
                 >

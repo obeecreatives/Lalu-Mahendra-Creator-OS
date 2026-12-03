@@ -22,6 +22,24 @@ export interface AiDiagnosisResult {
   followUpHook: string;
 }
 
+export interface UrlIngestResult {
+  sourceTitle: string;
+  summaryInsight: string;
+  angles: ReframedAngle[];
+}
+
+export interface RehookVariation {
+  style: string;
+  hook3s: string;
+  visualCue: string;
+  whyStronger: string;
+}
+
+export interface RehookResult {
+  diagnosisNote: string;
+  rehooks: RehookVariation[];
+}
+
 function cleanClientAiError(raw: string | undefined, status: number): string {
   if (!raw) {
     if (status === 503) {
@@ -110,6 +128,31 @@ export async function requestAngleReframe(params: {
 }): Promise<{ angles: ReframedAngle[] }> {
   return postAi<{ angles: ReframedAngle[] }>({
     action: 'reframe',
+    ...params,
+  });
+}
+
+export async function requestUrlIngest(params: {
+  url: string;
+  pillar: string;
+}): Promise<UrlIngestResult> {
+  return postAi<UrlIngestResult>({
+    action: 'ingest-url',
+    ...params,
+  });
+}
+
+export async function requestRehooks(params: {
+  title: string;
+  pillar: string;
+  currentHook: string;
+  diagnosis: string;
+  holdRate3s: number;
+  views: number;
+  shares: number;
+}): Promise<RehookResult> {
+  return postAi<RehookResult>({
+    action: 'rehook',
     ...params,
   });
 }
