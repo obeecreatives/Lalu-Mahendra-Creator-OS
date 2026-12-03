@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Copy, RotateCcw, Sparkles, Trash2, X } from 'lucide-react';
+import { Copy, Play, RotateCcw, Sparkles, Trash2, X } from 'lucide-react';
 import {
   requestAngleReframe,
   requestPostDiagnosis,
@@ -39,6 +39,7 @@ interface ContentStudioDrawerProps {
   onCreateFollowUp: (
     seed: Omit<ContentItem, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>
   ) => Promise<void>;
+  onOpenTeleprompter?: (draftItem: ContentItem) => void;
 }
 
 const EMPTY_FORM: Omit<ContentItem, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'> = {
@@ -86,6 +87,7 @@ export function ContentStudioDrawer({
   onSave,
   onDelete,
   onCreateFollowUp,
+  onOpenTeleprompter,
 }: ContentStudioDrawerProps) {
   const [activeTab, setActiveTab] = useState<'research' | 'script' | 'metrics'>(initialTab);
   const [form, setForm] = useState(EMPTY_FORM);
@@ -542,7 +544,24 @@ export function ContentStudioDrawer({
                     Susun naskah lengkap + kerangka Carousel + Caption SEO otomatis dari data riset Anda.
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {onOpenTeleprompter && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenTeleprompter({
+                          ...form,
+                          id: item?.id || `draft-${Date.now()}`,
+                          ownerId: item?.ownerId || 'draft',
+                          title: form.title || 'Skrip Tanpa Judul',
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-stone-900 text-white hover:bg-stone-800 cursor-pointer whitespace-nowrap"
+                    >
+                      <Play className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Buka Teleprompter</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() =>
@@ -554,7 +573,7 @@ export function ContentStudioDrawer({
                     className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-white border border-stone-300 text-stone-800 hover:bg-stone-50 cursor-pointer whitespace-nowrap"
                   >
                     <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>{copiedLabel === 'script' ? 'Tersalin' : 'Salin Teleprompter'}</span>
+                    <span>{copiedLabel === 'script' ? 'Tersalin' : 'Salin Teks'}</span>
                   </button>
                   <button
                     type="button"

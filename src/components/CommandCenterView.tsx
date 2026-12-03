@@ -1,4 +1,4 @@
-import { ArrowUpRight, Layers, Plus } from 'lucide-react';
+import { ArrowUpRight, Layers, Play, Plus } from 'lucide-react';
 import {
   PHASE_LABELS,
   PILLAR_META,
@@ -17,6 +17,7 @@ interface CommandCenterViewProps {
   onOpenItem: (item: ContentItem, tab?: 'research' | 'script' | 'metrics') => void;
   onCreateNew: () => void;
   onNavigate: (view: 'research' | 'batching' | 'showcase' | 'analytics' | 'blueprint') => void;
+  onStartBatchTeleprompter?: () => void;
 }
 
 export function CommandCenterView({
@@ -26,6 +27,7 @@ export function CommandCenterView({
   onOpenItem,
   onCreateNew,
   onNavigate,
+  onStartBatchTeleprompter,
 }: CommandCenterViewProps) {
   const totalItems = items.length;
   const publishedItems = items.filter((i) => i.stage === 'published');
@@ -176,13 +178,30 @@ export function CommandCenterView({
                 Konten siap masuk sesi rekaman 2,5 jam minggu ini.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => onNavigate('batching')}
-              className="text-xs font-medium text-[#1E3A8A] hover:underline cursor-pointer whitespace-nowrap shrink-0"
-            >
-              Lihat Kanban →
-            </button>
+            <div className="flex items-center gap-3 shrink-0">
+              {onStartBatchTeleprompter &&
+                items.some(
+                  (i) =>
+                    i.stage === 'batching' &&
+                    (i.format === 'Reels' || i.format === 'Collab Reels' || i.format === 'TikTok')
+                ) && (
+                  <button
+                    type="button"
+                    onClick={onStartBatchTeleprompter}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold bg-stone-900 text-white hover:bg-stone-800 cursor-pointer whitespace-nowrap"
+                  >
+                    <Play className="w-3 h-3" aria-hidden="true" />
+                    <span>Teleprompter</span>
+                  </button>
+                )}
+              <button
+                type="button"
+                onClick={() => onNavigate('batching')}
+                className="text-xs font-medium text-[#1E3A8A] hover:underline cursor-pointer whitespace-nowrap"
+              >
+                Lihat Kanban →
+              </button>
+            </div>
           </div>
 
           {batchingItems.length === 0 ? (

@@ -1,4 +1,4 @@
-import { Calendar, ExternalLink, Plus } from 'lucide-react';
+import { Calendar, ExternalLink, Play, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { WEEKLY_SCHEDULE } from '../data/reportData';
 import {
@@ -13,6 +13,8 @@ interface BatchingBoardViewProps {
   onOpenItem: (item: ContentItem, tab?: 'research' | 'script' | 'metrics') => void;
   onChangeStage: (itemId: string, nextStage: ContentStage) => Promise<void>;
   onCreateNew: () => void;
+  onOpenTeleprompter?: (item: ContentItem) => void;
+  onStartBatchTeleprompter?: () => void;
 }
 
 export function BatchingBoardView({
@@ -20,8 +22,15 @@ export function BatchingBoardView({
   onOpenItem,
   onChangeStage,
   onCreateNew,
+  onOpenTeleprompter,
+  onStartBatchTeleprompter,
 }: BatchingBoardViewProps) {
   const [activeMobileStage, setActiveMobileStage] = useState<ContentStage>('research');
+  const batchVideoCount = items.filter(
+    (i) =>
+      i.stage === 'batching' &&
+      (i.format === 'Reels' || i.format === 'Collab Reels' || i.format === 'TikTok')
+  ).length;
 
   const renderKanbanCard = (item: ContentItem) => (
     <div key={item.id} className="bg-white border border-stone-200 p-3.5 space-y-2.5">
@@ -47,6 +56,19 @@ export function BatchingBoardView({
       </button>
 
       <p className="text-[11px] text-stone-500 truncate">{item.targetAccount}</p>
+
+      {onOpenTeleprompter &&
+        (item.format === 'Reels' || item.format === 'Collab Reels' || item.format === 'TikTok') &&
+        (item.stage === 'script' || item.stage === 'batching') && (
+          <button
+            type="button"
+            onClick={() => onOpenTeleprompter(item)}
+            className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold bg-stone-900 text-white hover:bg-stone-800 transition-colors cursor-pointer"
+          >
+            <Play className="w-3 h-3" aria-hidden="true" />
+            <span>Teleprompter</span>
+          </button>
+        )}
 
       <div className="flex items-center justify-between gap-2 pt-2 border-t border-stone-100">
         <select
@@ -94,14 +116,26 @@ export function BatchingBoardView({
             Papan Produksi &amp; Antrean Publikasi
           </h1>
         </div>
-        <button
-          type="button"
-          onClick={onCreateNew}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 sm:py-2 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-[#172D6B] transition-colors cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-auto"
-        >
-          <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>Tambah Konten Baru</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          {batchVideoCount > 0 && onStartBatchTeleprompter && (
+            <button
+              type="button"
+              onClick={onStartBatchTeleprompter}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 sm:py-2 text-xs font-semibold text-white bg-stone-900 hover:bg-stone-800 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Play className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Teleprompter Batch ({batchVideoCount})</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onCreateNew}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 sm:py-2 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-[#172D6B] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Tambah Konten Baru</span>
+          </button>
+        </div>
       </div>
 
       {/* Mobile Stage Switcher + Single-Column View (< md) */}

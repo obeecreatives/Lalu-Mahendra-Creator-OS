@@ -23,6 +23,7 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { ResearchVaultView } from './components/ResearchVaultView';
 import { ShowcaseVaultView } from './components/ShowcaseVaultView';
+import { StudioTeleprompterModal } from './components/StudioTeleprompterModal';
 import { TeamAccessView } from './components/TeamAccessView';
 import { auth, googleProvider } from './firebase';
 import {
@@ -105,6 +106,10 @@ export default function App() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<ContentItem | null>(null);
   const [drawerTab, setDrawerTab] = useState<'research' | 'script' | 'metrics'>('research');
+  const [teleprompterSession, setTeleprompterSession] = useState<{
+    queue: ContentItem[];
+    initialId: string;
+  } | null>(null);
   const batchSyncAttemptedRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -349,6 +354,40 @@ export default function App() {
     if (!user || userRole !== 'owner') return;
     setActivePhase(nextPhase);
     await updateUserActivePhase(user.uid, nextPhase);
+  };
+
+  const openTeleprompterForItem = (targetItem: ContentItem) => {
+    const batchVideos = items.filter(
+      (i) =>
+        i.id !== targetItem.id &&
+        i.stage === 'batching' &&
+        (i.format === 'Reels' || i.format === 'Collab Reels' || i.format === 'TikTok')
+    );
+    setTeleprompterSession({
+      queue: [targetItem, ...batchVideos],
+      initialId: targetItem.id,
+    });
+  };
+
+  const openBatchTeleprompter = () => {
+    const batchVideos = items.filter(
+      (i) =>
+        i.stage === 'batching' &&
+        (i.format === 'Reels' || i.format === 'Collab Reels' || i.format === 'TikTok')
+    );
+    const fallbackVideos =
+      batchVideos.length > 0
+        ? batchVideos
+        : items.filter(
+            (i) =>
+              i.stage === 'script' &&
+              (i.format === 'Reels' || i.format === 'Collab Reels' || i.format === 'TikTok')
+          );
+    if (fallbackVideos.length === 0) return;
+    setTeleprompterSession({
+      queue: fallbackVideos,
+      initialId: fallbackVideos[0].id,
+    });
   };
 
   const activeNavLabel =
@@ -789,6 +828,7 @@ export default function App() {
                   onOpenItem={openEditDrawer}
                   onCreateNew={openNewContentDrawer}
                   onNavigate={(v) => setActiveView(v)}
+                  onStartBatchTeleprompter={openBatchTeleprompter}
                 />
               )}
 
@@ -815,6 +855,8 @@ export default function App() {
                     await updateContentStage(id, nextStage, actorLabel);
                   }}
                   onCreateNew={openNewContentDrawer}
+                  onOpenTeleprompter={openTeleprompterForItem}
+                  onStartBatchTeleprompter={openBatchTeleprompter}
                 />
               )}
 
@@ -943,6 +985,18 @@ export default function App() {
           await deleteContentItem(id);
         }}
         onCreateFollowUp={handleQuickCreateAndOpen}
+        onOpenTeleprompter={openTeleprompterForItem}
+      />
+
+      {/* Fullscreen Studio Teleprompter */}
+      <StudioTeleprompterModal
+        isOpen={teleprompterSession !== null}
+        queue={teleprompterSession?.queue || []}
+        initialItemId={teleprompterSession?.initialId || ''}
+        onClose={() => setTeleprompterSession(null)}
+        onChangeStage={async (id, nextStage) => {
+          await updateContentStage(id, nextStage, actorLabel);
+        }}
       />
     </div>
   );
