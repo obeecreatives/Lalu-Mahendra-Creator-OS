@@ -997,6 +997,34 @@ export default function App() {
         onChangeStage={async (id, nextStage) => {
           await updateContentStage(id, nextStage, actorLabel);
         }}
+        onSaveScript={async (updatedItem, patch) => {
+          const nextItem: ContentItem = {
+            ...updatedItem,
+            ...patch,
+          };
+          setTeleprompterSession((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  queue: prev.queue.map((q) => (q.id === updatedItem.id ? nextItem : q)),
+                }
+              : null
+          );
+          if (editingItem && editingItem.id === updatedItem.id) {
+            setEditingItem(nextItem);
+          }
+          if (!updatedItem.id.startsWith('draft-') && user && workspaceOwnerId) {
+            const { id: _id, ownerId: _ownerId, createdAt: _c, updatedAt: _u, ...rest } = nextItem;
+            await updateContentItem(
+              workspaceOwnerId,
+              sharedEmails,
+              actorLabel,
+              userRole === 'owner',
+              updatedItem.id,
+              rest
+            );
+          }
+        }}
       />
     </div>
   );

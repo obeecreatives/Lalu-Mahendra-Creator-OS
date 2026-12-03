@@ -1,14 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlignCenter,
+  AlignJustify,
+  AlignLeft,
+  AlignRight,
   Camera,
+  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Download,
   FlipHorizontal2,
+  Loader2,
+  Minus,
   Monitor,
   Pause,
+  Pencil,
   Play,
+  Plus,
   RotateCcw,
   Square,
   Tablet,
@@ -17,6 +26,13 @@ import {
 import { PILLAR_META, type ContentItem, type ContentStage } from '../types/creator';
 
 type ColumnWidthPreset = 'tablet' | 'balanced' | 'monitor';
+type ScriptTextAlign = 'left' | 'center' | 'right' | 'justify';
+
+interface ScriptPatch {
+  hook3s: string;
+  body30s: string;
+  cta15s: string;
+}
 
 interface StudioTeleprompterModalProps {
   isOpen: boolean;
@@ -24,6 +40,63 @@ interface StudioTeleprompterModalProps {
   initialItemId: string;
   onClose: () => void;
   onChangeStage?: (itemId: string, nextStage: ContentStage) => Promise<void>;
+  onSaveScript?: (item: ContentItem, patch: ScriptPatch) => Promise<void>;
+}
+
+const PREFS_STORAGE_KEY = 'lm_teleprompter_prefs_v1';
+
+interface TeleprompterPrefs {
+  speed: number;
+  fontSize: number;
+  widthPreset: ColumnWidthPreset;
+  textAlign: ScriptTextAlign;
+  mirrorX: boolean;
+  useCountdown: boolean;
+}
+
+function loadPrefs(): TeleprompterPrefs {
+  const defaults: TeleprompterPrefs = {
+    speed: 1.8,
+    fontSize: 44,
+    widthPreset: 'tablet',
+    textAlign: 'left',
+    mirrorX: false,
+    useCountdown: true,
+  };
+  if (typeof window === 'undefined') return defaults;
+  try {
+    const raw = window.localStorage.getItem(PREFS_STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Partial<TeleprompterPrefs>;
+    return {
+      speed:
+        typeof parsed.speed === 'number' && parsed.speed >= 0.4 && parsed.speed <= 5
+          ? parsed.speed
+          : defaults.speed,
+      fontSize:
+        typeof parsed.fontSize === 'number' && parsed.fontSize >= 24 && parsed.fontSize <= 80
+          ? parsed.fontSize
+          : defaults.fontSize,
+      widthPreset:
+        parsed.widthPreset === 'tablet' ||
+        parsed.widthPreset === 'balanced' ||
+        parsed.widthPreset === 'monitor'
+          ? parsed.widthPreset
+          : defaults.widthPreset,
+      textAlign:
+        parsed.textAlign === 'left' ||
+        parsed.textAlign === 'center' ||
+        parsed.textAlign === 'right' ||
+        parsed.textAlign === 'justify'
+          ? parsed.textAlign
+          : defaults.textAlign,
+      mirrorX: typeof parsed.mirrorX === 'boolean' ? parsed.mirrorX : defaults.mirrorX,
+      useCountdown:
+        typeof parsed.useCountdown === 'boolean' ? parsed.useCountdown : defaults.useCountdown,
+    };
+  } catch {
+    return defaults;
+  }
 }
 
 const WIDTH_CLASS_MAP: Record<ColumnWidthPreset, string> = {
@@ -32,10 +105,53 @@ const WIDTH_CLASS_MAP: Record<ColumnWidthPreset, string> = {
   monitor: 'max-w-4xl',
 };
 
+const PARAGRAPH_ALIGN_CLASS: Record<ScriptTextAlign, string> = {
+  left: 'text-left',
+  center: 'text-center',
+  right: 'text-right',
+  justify: 'text-justify',
+};
+
+const HEADER_ALIGN_CLASS: Record<ScriptTextAlign, string> = {
+  left: 'text-left',
+  center: 'text-center',
+  right: 'text-right',
+  justify: 'text-left',
+};
+
 function formatDuration(sec: number): string {
   const m = Math.floor(sec / 60);
   const s = sec % 60;
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function formatSpeakingTime(words: number): string {
+  const totalSec = Math.max(10, Math.round((words / 135) * 60));
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  if (m === 0) return `~${s}d`;
+  return `~${m}m ${s}d`;
+}
+
+function formatCameraPermissionError(err: unknown): string {
+  const msg = err instanceof Error ? err.message : String(err || '');
+  const name = err instanceof DOMException ? err.name : '';
+  const lower = `${name} ${msg}`.toLowerCase();
+
+  if (
+    lower.includes('permission dismissed') ||
+    lower.includes('permission denied') ||
+    lower.includes('notallowederror')
+  ) {
+    return 'Izin kamera/mikrofon ditutup atau ditolak browser. Jika Anda syuting memakai DSLR/Mirrorless, fitur Kamera HP tidak perlu diaktifkan. Untuk rekam dari perangkat ini, buka izin kamera di ikon gembok/kamera address bar lalu coba lagi.';
+  }
+  if (lower.includes('notfounderror') || lower.includes('devicesnotfound')) {
+    return 'Kamera atau mikrofon tidak terdeteksi pada perangkat ini.';
+  }
+  if (lower.includes('notreadableerror') || lower.includes('trackstart')) {
+    return 'Kamera sedang digunakan oleh aplikasi lain. Tutup aplikasi tersebut lalu coba lagi.';
+  }
+  return msg || 'Gagal mengakses kamera atau mikrofon perangkat.';
 }
 
 export function StudioTeleprompterModal({
@@ -44,17 +160,32 @@ export function StudioTeleprompterModal({
   initialItemId,
   onClose,
   onChangeStage,
+  onSaveScript,
 }: StudioTeleprompterModalProps) {
+  const initialPrefs = useMemo(() => loadPrefs(), []);
+
   const [activeIndex, setActiveIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [countdown, setCountdown] = useState<number | null>(null);
-  const [speed, setSpeed] = useState(1.8); // lines/sec feel (0.5 to 5.0)
-  const [fontSize, setFontSize] = useState(44); // px: 28 to 76
-  const [widthPreset, setWidthPreset] = useState<ColumnWidthPreset>('tablet');
-  const [mirrorX, setMirrorX] = useState(false);
-  const [useCountdown, setUseCountdown] = useState(true);
+  const [speed, setSpeed] = useState(initialPrefs.speed); // 0.4 to 5.0
+  const [fontSize, setFontSize] = useState(initialPrefs.fontSize); // 24 to 80
+  const [widthPreset, setWidthPreset] = useState<ColumnWidthPreset>(initialPrefs.widthPreset);
+  const [textAlign, setTextAlign] = useState<ScriptTextAlign>(initialPrefs.textAlign);
+  const [mirrorX, setMirrorX] = useState(initialPrefs.mirrorX);
+  const [useCountdown, setUseCountdown] = useState(initialPrefs.useCountdown);
   const [markingStage, setMarkingStage] = useState(false);
   const [markedIds, setMarkedIds] = useState<Record<string, boolean>>({});
+
+  // In-teleprompter script editor state
+  const [isEditingScript, setIsEditingScript] = useState(false);
+  const [editDraft, setEditDraft] = useState<ScriptPatch>({
+    hook3s: '',
+    body30s: '',
+    cta15s: '',
+  });
+  const [savingScript, setSavingScript] = useState(false);
+  const [saveScriptNotice, setSaveScriptNotice] = useState<string | null>(null);
+  const [scriptOverrides, setScriptOverrides] = useState<Record<string, ScriptPatch>>({});
 
   // Optional 1-Phone Front Camera + Recording mode
   const [cameraEnabled, setCameraEnabled] = useState(false);
@@ -72,34 +203,75 @@ export function StudioTeleprompterModal({
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
+  const queueRef = useRef(queue);
+  queueRef.current = queue;
 
-  // Initialize active index when opened
+  // Persist user studio preferences
   useEffect(() => {
-    if (!isOpen) return;
-    const found = queue.findIndex((i) => i.id === initialItemId);
+    try {
+      window.localStorage.setItem(
+        PREFS_STORAGE_KEY,
+        JSON.stringify({
+          speed,
+          fontSize,
+          widthPreset,
+          textAlign,
+          mirrorX,
+          useCountdown,
+        })
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }, [speed, fontSize, widthPreset, textAlign, mirrorX, useCountdown]);
+
+  // Initialize active index only when opening or changing initial target
+  useEffect(() => {
+    if (!isOpen) {
+      setCameraError(null);
+      setIsEditingScript(false);
+      setSaveScriptNotice(null);
+      return;
+    }
+    const found = queueRef.current.findIndex((i) => i.id === initialItemId);
     setActiveIndex(found >= 0 ? found : 0);
     setIsPlaying(false);
     setCountdown(null);
     setMarkedIds({});
+    setScriptOverrides({});
+    setIsEditingScript(false);
+    setCameraError(null);
+    setSaveScriptNotice(null);
     scrollPosRef.current = 0;
     if (scrollContainerRef.current) {
       scrollContainerRef.current.scrollTop = 0;
     }
-  }, [isOpen, initialItemId, queue]);
+  }, [isOpen, initialItemId]);
 
-  const activeItem = queue[activeIndex] || null;
+  const rawActiveItem = queue[activeIndex] || null;
+  const activeItem = useMemo(() => {
+    if (!rawActiveItem) return null;
+    const override = scriptOverrides[rawActiveItem.id];
+    if (!override) return rawActiveItem;
+    return {
+      ...rawActiveItem,
+      ...override,
+    };
+  }, [rawActiveItem, scriptOverrides]);
 
-  // Reset scroll position when switching scripts
+  // Reset scroll position & editor when switching scripts
   useEffect(() => {
     setIsPlaying(false);
     setCountdown(null);
+    setIsEditingScript(false);
+    setSaveScriptNotice(null);
     scrollPosRef.current = 0;
     if (scrollContainerRef.current) {
       scrollContainerRef.current.scrollTop = 0;
     }
-  }, [activeIndex, activeItem?.id]);
+  }, [activeIndex, rawActiveItem?.id]);
 
-  // Screen Wake Lock so tablet / laptop never sleeps mid-take
+  // Screen Wake Lock so tablet / monitor never sleeps mid-take
   useEffect(() => {
     if (!isOpen) return;
     let wakeLock: { release: () => Promise<void> } | null = null;
@@ -119,7 +291,7 @@ export function StudioTeleprompterModal({
           }
         }
       } catch {
-        // Ignore if battery saver / unsupported browser blocks Wake Lock
+        // Ignore silently if unsupported or blocked by battery saver
       }
     };
 
@@ -183,11 +355,7 @@ export function StudioTeleprompterModal({
         }
       } catch (err) {
         if (!cancelled) {
-          setCameraError(
-            err instanceof Error
-              ? err.message
-              : 'Izin kamera atau mikrofon ditolak oleh browser.'
-          );
+          setCameraError(formatCameraPermissionError(err));
           setCameraEnabled(false);
         }
       }
@@ -234,7 +402,7 @@ export function StudioTeleprompterModal({
 
   // Smooth RAF auto-scroll loop
   useEffect(() => {
-    if (!isOpen || !isPlaying) {
+    if (!isOpen || !isPlaying || isEditingScript) {
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
       lastFrameRef.current = null;
       return;
@@ -246,7 +414,6 @@ export function StudioTeleprompterModal({
 
       if (lastFrameRef.current !== null) {
         const dtSec = Math.min(0.1, (timestamp - lastFrameRef.current) / 1000);
-        // Scale scroll velocity gently with speed & font size (~32px/sec at 1.0x, 44px font)
         const pxPerSecond = speed * 32 * Math.max(0.8, fontSize / 44);
         scrollPosRef.current += pxPerSecond * dtSec;
 
@@ -273,9 +440,21 @@ export function StudioTeleprompterModal({
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
       lastFrameRef.current = null;
     };
-  }, [isOpen, isPlaying, speed, fontSize]);
+  }, [isOpen, isPlaying, isEditingScript, speed, fontSize]);
+
+  const adjustSpeed = useCallback((delta: number) => {
+    setSpeed((prev) => {
+      const next = Number((prev + delta).toFixed(1));
+      return Math.min(5.0, Math.max(0.4, next));
+    });
+  }, []);
+
+  const adjustFontSize = useCallback((delta: number) => {
+    setFontSize((prev) => Math.min(80, Math.max(24, prev + delta)));
+  }, []);
 
   const handleTogglePlay = useCallback(() => {
+    if (isEditingScript) return;
     if (countdown !== null) {
       setCountdown(null);
       return;
@@ -289,7 +468,7 @@ export function StudioTeleprompterModal({
     } else {
       setIsPlaying(true);
     }
-  }, [countdown, isPlaying, useCountdown]);
+  }, [isEditingScript, countdown, isPlaying, useCountdown]);
 
   const handleResetScroll = useCallback(() => {
     setIsPlaying(false);
@@ -300,19 +479,76 @@ export function StudioTeleprompterModal({
     }
   }, []);
 
-  // Keyboard shortcuts for studio monitor / laptop control
+  const handleOpenScriptEditor = () => {
+    if (!activeItem) return;
+    setIsPlaying(false);
+    setCountdown(null);
+    setSaveScriptNotice(null);
+    setEditDraft({
+      hook3s: activeItem.hook3s,
+      body30s: activeItem.body30s,
+      cta15s: activeItem.cta15s,
+    });
+    setIsEditingScript(true);
+  };
+
+  const handleSaveEditedScript = async () => {
+    if (!activeItem || savingScript) return;
+    const cleanPatch: ScriptPatch = {
+      hook3s: editDraft.hook3s.trim(),
+      body30s: editDraft.body30s.trim(),
+      cta15s: editDraft.cta15s.trim(),
+    };
+
+    setSavingScript(true);
+    setSaveScriptNotice(null);
+    try {
+      setScriptOverrides((prev) => ({
+        ...prev,
+        [activeItem.id]: cleanPatch,
+      }));
+      if (onSaveScript) {
+        await onSaveScript(activeItem, cleanPatch);
+      }
+      setIsEditingScript(false);
+      setSaveScriptNotice('Naskah diperbarui');
+      window.setTimeout(() => setSaveScriptNotice(null), 2600);
+    } finally {
+      setSavingScript(false);
+    }
+  };
+
+  // Keyboard shortcuts for studio monitor / laptop control (suspended while typing)
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
+      if (isEditingScript) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setIsEditingScript(false);
+        }
+        return;
+      }
+
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'TEXTAREA' ||
+          target.tagName === 'INPUT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
       if (e.code === 'Space' || e.code === 'Enter') {
         e.preventDefault();
         handleTogglePlay();
       } else if (e.code === 'ArrowUp') {
         e.preventDefault();
-        setSpeed((s) => Math.min(5, Number((s + 0.2).toFixed(1))));
+        adjustSpeed(0.2);
       } else if (e.code === 'ArrowDown') {
         e.preventDefault();
-        setSpeed((s) => Math.max(0.4, Number((s - 0.2).toFixed(1))));
+        adjustSpeed(-0.2);
       } else if (e.key === 'm' || e.key === 'M') {
         setMirrorX((v) => !v);
       } else if (e.key === 'r' || e.key === 'R') {
@@ -323,7 +559,7 @@ export function StudioTeleprompterModal({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, handleTogglePlay, handleResetScroll, onClose]);
+  }, [isOpen, isEditingScript, handleTogglePlay, adjustSpeed, handleResetScroll, onClose]);
 
   const handleToggleRecording = () => {
     if (!streamRef.current) return;
@@ -382,14 +618,28 @@ export function StudioTeleprompterModal({
     }
   };
 
-  const estimatedSeconds = useMemo(() => {
-    if (!activeItem) return 0;
+  const wordStats = useMemo(() => {
+    if (!activeItem) return { words: 0, timeLabel: '~0d' };
     const words = `${activeItem.hook3s} ${activeItem.body30s} ${activeItem.cta15s}`
       .trim()
       .split(/\s+/)
       .filter(Boolean).length;
-    return Math.max(10, Math.round((words / 135) * 60));
+    return {
+      words,
+      timeLabel: formatSpeakingTime(words),
+    };
   }, [activeItem]);
+
+  const draftWordStats = useMemo(() => {
+    const words = `${editDraft.hook3s} ${editDraft.body30s} ${editDraft.cta15s}`
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean).length;
+    return {
+      words,
+      timeLabel: formatSpeakingTime(words),
+    };
+  }, [editDraft]);
 
   if (!isOpen || !activeItem) return null;
 
@@ -422,23 +672,75 @@ export function StudioTeleprompterModal({
       )}
 
       {/* Top Studio Control Bar */}
-      <header className="relative z-20 px-3 sm:px-5 py-2.5 bg-[#161412]/95 border-b border-stone-800 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0 max-w-full sm:max-w-[42%]">
-          <span className="text-[11px] font-mono uppercase tracking-wider px-2 py-0.5 bg-[#1E3A8A] text-white shrink-0">
-            Teleprompter
-          </span>
+      <header className="relative z-20 px-3 sm:px-5 py-2.5 bg-[#161412]/95 border-b border-stone-800 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2 min-w-0 max-w-full lg:max-w-[44%]">
+          <button
+            type="button"
+            onClick={handleOpenScriptEditor}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold bg-stone-900 text-stone-100 border border-stone-700 hover:bg-stone-800 hover:border-stone-500 cursor-pointer shrink-0 min-h-[36px]"
+          >
+            <Pencil className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+            <span>Edit Naskah</span>
+          </button>
+
           <div className="min-w-0">
-            <p className="text-xs sm:text-sm font-semibold text-white truncate">
-              {activeItem.title}
-            </p>
-            <p className="text-[11px] text-stone-400 truncate">
-              {PILLAR_META[activeItem.pillar].shortLabel} · {activeItem.targetAccount} · Est.{' '}
-              {estimatedSeconds} dtk
+            <div className="flex items-center gap-2">
+              <p className="text-xs sm:text-sm font-semibold text-white truncate">
+                {activeItem.title}
+              </p>
+              {saveScriptNotice && (
+                <span className="inline-flex items-center gap-1 text-[11px] text-emerald-400 font-medium shrink-0">
+                  <Check className="w-3 h-3" aria-hidden="true" />
+                  {saveScriptNotice}
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-stone-400 truncate font-mono">
+              {PILLAR_META[activeItem.pillar].shortLabel} · {wordStats.timeLabel} (
+              {wordStats.words} kata)
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+          {/* Alignment Controls (Left / Center / Right / Justify) */}
+          <div
+            className="inline-flex items-center border border-stone-700 bg-stone-900"
+            role="group"
+            aria-label="Perataan teks naskah"
+          >
+            {(
+              [
+                { id: 'left', label: 'Rata Kiri', icon: AlignLeft },
+                { id: 'center', label: 'Rata Tengah', icon: AlignCenter },
+                { id: 'right', label: 'Rata Kanan', icon: AlignRight },
+                { id: 'justify', label: 'Rata Kiri-Kanan', icon: AlignJustify },
+              ] as const
+            ).map((opt, idx) => {
+              const Icon = opt.icon;
+              const active = textAlign === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setTextAlign(opt.id)}
+                  title={opt.label}
+                  aria-label={opt.label}
+                  aria-pressed={active}
+                  className={`p-2 min-h-[36px] min-w-[34px] flex items-center justify-center cursor-pointer ${
+                    idx > 0 ? 'border-l border-stone-700' : ''
+                  } ${
+                    active
+                      ? 'bg-stone-100 text-stone-900'
+                      : 'text-stone-300 hover:bg-stone-800 hover:text-white'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              );
+            })}
+          </div>
+
           {/* Width / Display Target Presets (Tablet vs Monitor) */}
           <div
             className="hidden md:inline-flex items-center border border-stone-700 bg-stone-900"
@@ -447,7 +749,7 @@ export function StudioTeleprompterModal({
             <button
               type="button"
               onClick={() => setWidthPreset('tablet')}
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] cursor-pointer ${
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] cursor-pointer min-h-[36px] ${
                 widthPreset === 'tablet' ? 'bg-stone-100 text-stone-900 font-semibold' : 'text-stone-300'
               }`}
             >
@@ -457,7 +759,7 @@ export function StudioTeleprompterModal({
             <button
               type="button"
               onClick={() => setWidthPreset('balanced')}
-              className={`px-2.5 py-1.5 text-[11px] border-l border-stone-700 cursor-pointer ${
+              className={`px-2.5 py-1.5 text-[11px] border-l border-stone-700 cursor-pointer min-h-[36px] ${
                 widthPreset === 'balanced'
                   ? 'bg-stone-100 text-stone-900 font-semibold'
                   : 'text-stone-300'
@@ -468,7 +770,7 @@ export function StudioTeleprompterModal({
             <button
               type="button"
               onClick={() => setWidthPreset('monitor')}
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] border-l border-stone-700 cursor-pointer ${
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] border-l border-stone-700 cursor-pointer min-h-[36px] ${
                 widthPreset === 'monitor'
                   ? 'bg-stone-100 text-stone-900 font-semibold'
                   : 'text-stone-300'
@@ -497,7 +799,10 @@ export function StudioTeleprompterModal({
           {/* Optional 1-Phone Front Camera */}
           <button
             type="button"
-            onClick={() => setCameraEnabled((v) => !v)}
+            onClick={() => {
+              setCameraError(null);
+              setCameraEnabled((v) => !v);
+            }}
             title="Mode opsional rekam langsung pakai kamera depan HP"
             className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs border cursor-pointer min-h-[36px] ${
               cameraEnabled
@@ -513,65 +818,79 @@ export function StudioTeleprompterModal({
             type="button"
             onClick={onClose}
             aria-label="Tutup teleprompter"
-            className="inline-flex items-center justify-center p-2 text-stone-300 hover:text-white hover:bg-stone-800 border border-stone-700 cursor-pointer min-h-[36px] min-w-[36px]"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs text-stone-300 hover:text-white hover:bg-stone-800 border border-stone-700 cursor-pointer min-h-[36px]"
           >
             <X className="w-4 h-4" aria-hidden="true" />
+            <span className="hidden sm:inline">Tutup</span>
           </button>
         </div>
       </header>
 
-      {/* Camera Recording Strip (only when Camera HP is enabled) */}
+      {/* Camera Recording / Permission Notice Strip */}
       {(cameraEnabled || cameraError || recordedUrl) && (
-        <div className="relative z-20 px-4 py-2 bg-stone-950/90 border-b border-stone-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="relative z-20 px-4 py-2 bg-stone-950/95 border-b border-stone-800 flex flex-wrap items-center justify-between gap-3 text-xs">
           {cameraError ? (
-            <p className="text-red-400">{cameraError}</p>
-          ) : (
-            <div className="flex items-center gap-3">
-              {cameraEnabled && (
-                <button
-                  type="button"
-                  onClick={handleToggleRecording}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 font-semibold cursor-pointer ${
-                    isRecording
-                      ? 'bg-red-600 text-white hover:bg-red-700'
-                      : 'bg-white text-stone-950 hover:bg-stone-200'
-                  }`}
-                >
-                  {isRecording ? (
-                    <>
-                      <Square className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
-                      <span>Stop Rekam ({formatDuration(recordSeconds)})</span>
-                    </>
-                  ) : (
-                    <>
-                      <span className="w-2.5 h-2.5 rounded-full bg-red-600" aria-hidden="true" />
-                      <span>Rekam Kamera Depan</span>
-                    </>
-                  )}
-                </button>
-              )}
-
-              {recordedUrl && (
-                <a
-                  href={recordedUrl}
-                  download={`${activeItem.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 32)}.webm`}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#1E3A8A] text-white font-semibold hover:bg-[#172D6B]"
-                >
-                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Unduh Video Rekaman</span>
-                </a>
-              )}
+            <div className="flex items-start justify-between gap-3 w-full">
+              <p className="text-amber-200 leading-relaxed">{cameraError}</p>
+              <button
+                type="button"
+                onClick={() => setCameraError(null)}
+                aria-label="Tutup pemberitahuan kamera"
+                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] text-stone-300 border border-stone-700 hover:bg-stone-800 cursor-pointer shrink-0"
+              >
+                <X className="w-3 h-3" aria-hidden="true" />
+                <span>Tutup</span>
+              </button>
             </div>
+          ) : (
+            <>
+              <div className="flex items-center gap-3">
+                {cameraEnabled && (
+                  <button
+                    type="button"
+                    onClick={handleToggleRecording}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 font-semibold cursor-pointer ${
+                      isRecording
+                        ? 'bg-red-600 text-white hover:bg-red-700'
+                        : 'bg-white text-stone-950 hover:bg-stone-200'
+                    }`}
+                  >
+                    {isRecording ? (
+                      <>
+                        <Square className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+                        <span>Stop Rekam ({formatDuration(recordSeconds)})</span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="w-2.5 h-2.5 rounded-full bg-red-600" aria-hidden="true" />
+                        <span>Rekam Kamera Depan</span>
+                      </>
+                    )}
+                  </button>
+                )}
+
+                {recordedUrl && (
+                  <a
+                    href={recordedUrl}
+                    download={`${activeItem.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 32)}.webm`}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#1E3A8A] text-white font-semibold hover:bg-[#172D6B]"
+                  >
+                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Unduh Video Rekaman</span>
+                  </a>
+                )}
+              </div>
+              <span className="text-[11px] text-stone-400 hidden sm:inline">
+                Mode DSLR/Mirrorless? Matikan &ldquo;Kamera HP&rdquo; untuk fokus layar hitam kontras penuh.
+              </span>
+            </>
           )}
-          <span className="text-[11px] text-stone-400 hidden sm:inline">
-            Mode DSLR/Mirrorless? Matikan &ldquo;Kamera HP&rdquo; untuk fokus layar hitam kontras penuh.
-          </span>
         </div>
       )}
 
       {/* Main Teleprompter Reading Viewport */}
       <div className="relative flex-1 overflow-hidden">
-        {/* Eye-Line Guide Band (~24% from top so gaze stays aligned with lens/monitor) */}
+        {/* Eye-Line Guide Band (~22% from top so gaze stays aligned with lens/monitor) */}
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-x-0 top-[22%] h-20 border-y border-amber-400/25 bg-amber-400/[0.03] z-10 flex items-center justify-between px-3 sm:px-6"
@@ -579,6 +898,113 @@ export function StudioTeleprompterModal({
           <span className="text-amber-400/70 text-xs font-mono">▶</span>
           <span className="text-amber-400/70 text-xs font-mono">◀</span>
         </div>
+
+        {/* Inline Dark-Studio Script Editor Overlay */}
+        {isEditingScript && (
+          <div className="absolute inset-0 z-40 bg-black/85 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6">
+            <div className="w-full max-w-2xl max-h-full flex flex-col bg-[#161412] border border-stone-700 shadow-2xl select-text">
+              <div className="px-4 sm:px-5 py-3.5 border-b border-stone-800 flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-[11px] font-mono uppercase tracking-wider text-amber-400">
+                    Editor Naskah Langsung
+                  </p>
+                  <h3 className="text-sm sm:text-base font-semibold text-white">
+                    Sesuaikan Gaya Bicara Anda · {draftWordStats.timeLabel} ({draftWordStats.words}{' '}
+                    kata)
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsEditingScript(false)}
+                  aria-label="Tutup editor naskah"
+                  className="p-2 text-stone-400 hover:text-white hover:bg-stone-800 cursor-pointer"
+                >
+                  <X className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+
+              <div className="p-4 sm:p-5 overflow-y-auto space-y-4">
+                <div>
+                  <label className="block text-[11px] font-mono uppercase tracking-wider text-amber-300 mb-1.5">
+                    0–3 Detik · Hook Pembuka
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={editDraft.hook3s}
+                    onChange={(e) =>
+                      setEditDraft((prev) => ({ ...prev, hook3s: e.target.value }))
+                    }
+                    className="w-full px-3 py-2.5 bg-[#0B0A09] border border-stone-700 text-sm sm:text-base text-amber-100 leading-relaxed focus:outline-none focus:border-amber-400"
+                    placeholder="Tulis kalimat pembuka yang tegas dan natural..."
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-mono uppercase tracking-wider text-stone-300 mb-1.5">
+                    3–35 Detik · Isi Materi
+                  </label>
+                  <textarea
+                    rows={7}
+                    value={editDraft.body30s}
+                    onChange={(e) =>
+                      setEditDraft((prev) => ({ ...prev, body30s: e.target.value }))
+                    }
+                    className="w-full px-3 py-2.5 bg-[#0B0A09] border border-stone-700 text-sm sm:text-base text-[#FAF8F5] leading-relaxed focus:outline-none focus:border-stone-400"
+                    placeholder="Sesuaikan diksi, jeda napas, atau contoh agar enak diucapkan..."
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-mono uppercase tracking-wider text-sky-300 mb-1.5">
+                    15 Detik Akhir · Insight &amp; CTA
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={editDraft.cta15s}
+                    onChange={(e) =>
+                      setEditDraft((prev) => ({ ...prev, cta15s: e.target.value }))
+                    }
+                    className="w-full px-3 py-2.5 bg-[#0B0A09] border border-stone-700 text-sm sm:text-base text-sky-100 leading-relaxed focus:outline-none focus:border-sky-400"
+                    placeholder="Kalimat penutup & ajakan interaksi..."
+                  />
+                </div>
+              </div>
+
+              <div className="px-4 sm:px-5 py-3 border-t border-stone-800 flex items-center justify-between gap-3 bg-[#12100E]">
+                <span className="text-[11px] text-stone-400 hidden sm:inline">
+                  Perubahan langsung diterapkan ke layar dan disimpan ke workspace.
+                </span>
+                <div className="flex items-center gap-2 ml-auto">
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingScript(false)}
+                    className="px-4 py-2 text-xs font-medium text-stone-300 border border-stone-700 hover:bg-stone-800 cursor-pointer min-h-[38px]"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveEditedScript()}
+                    disabled={savingScript}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-[#172D6B] disabled:opacity-60 cursor-pointer min-h-[38px]"
+                  >
+                    {savingScript ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                        <span>Menyimpan...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Simpan &amp; Terapkan</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* 3-2-1 Countdown Overlay */}
         {countdown !== null && countdown > 0 && (
@@ -618,32 +1044,44 @@ export function StudioTeleprompterModal({
           >
             {/* Segment 1: 0-3s Hook */}
             <section className="space-y-2">
-              <div className="text-xs font-mono uppercase tracking-widest text-amber-400">
+              <div
+                className={`text-xs font-mono uppercase tracking-widest text-amber-400 ${HEADER_ALIGN_CLASS[textAlign]}`}
+              >
                 [0–3 DETIK · HOOK PEMBUKA — NADA TEGAS TANPA BASA-BASI]
               </div>
-              <p className="font-serif font-semibold text-amber-200 whitespace-pre-line">
+              <p
+                className={`font-serif font-semibold text-amber-200 whitespace-pre-line ${PARAGRAPH_ALIGN_CLASS[textAlign]}`}
+              >
                 {activeItem.hook3s.trim() ||
-                  'Hook 0–3 detik belum diisi. Tambahkan hook di tab Skrip 3-30-15.'}
+                  'Hook 0–3 detik belum diisi. Klik "Edit Naskah" di atas untuk menambahkan.'}
               </p>
             </section>
 
             {/* Segment 2: 3-35s Body */}
             <section className="space-y-2 pt-4 border-t border-stone-800/80">
-              <div className="text-xs font-mono uppercase tracking-widest text-stone-400">
+              <div
+                className={`text-xs font-mono uppercase tracking-widest text-stone-400 ${HEADER_ALIGN_CLASS[textAlign]}`}
+              >
                 [3–35 DETIK · ISI MATERI &amp; ARAHAN B-ROLL]
               </div>
-              <p className="font-sans font-medium text-[#FAF8F5] whitespace-pre-line">
+              <p
+                className={`font-sans font-medium text-[#FAF8F5] whitespace-pre-line ${PARAGRAPH_ALIGN_CLASS[textAlign]}`}
+              >
                 {activeItem.body30s.trim() ||
-                  'Isi materi utama belum diisi. Silakan lengkapi atau gunakan Generate Skrip AI.'}
+                  'Isi materi utama belum diisi. Klik "Edit Naskah" untuk menulis atau menyesuaikan kalimat.'}
               </p>
             </section>
 
             {/* Segment 3: 15s CTA */}
             <section className="space-y-2 pt-4 border-t border-stone-800/80">
-              <div className="text-xs font-mono uppercase tracking-widest text-sky-400">
+              <div
+                className={`text-xs font-mono uppercase tracking-widest text-sky-400 ${HEADER_ALIGN_CLASS[textAlign]}`}
+              >
                 [15 DETIK AKHIR · INSIGHT &amp; CTA]
               </div>
-              <p className="font-sans font-medium text-sky-100 whitespace-pre-line">
+              <p
+                className={`font-sans font-medium text-sky-100 whitespace-pre-line ${PARAGRAPH_ALIGN_CLASS[textAlign]}`}
+              >
                 {activeItem.cta15s.trim() ||
                   'Simpan dan bagikan video ini ke tim atau rekan kreator Anda.'}
               </p>
@@ -657,14 +1095,14 @@ export function StudioTeleprompterModal({
       </div>
 
       {/* Bottom Studio Control Deck */}
-      <footer className="relative z-20 px-3 sm:px-5 py-3 bg-[#161412]/95 border-t border-stone-800 pb-safe space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <footer className="relative z-20 px-3 sm:px-5 py-3 bg-[#161412]/95 border-t border-stone-800 pb-safe">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
           {/* Play / Pause / Reset + Countdown */}
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={handleTogglePlay}
-              className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold cursor-pointer min-h-[42px] ${
+              className={`inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold cursor-pointer min-h-[40px] ${
                 isPlaying
                   ? 'bg-amber-500 text-stone-950 hover:bg-amber-400'
                   : 'bg-[#1E3A8A] text-white hover:bg-[#172D6B]'
@@ -687,57 +1125,79 @@ export function StudioTeleprompterModal({
               type="button"
               onClick={handleResetScroll}
               title="Kembali ke awal naskah (Tombol R)"
-              className="inline-flex items-center gap-1.5 px-3 py-2.5 text-xs font-medium bg-stone-900 text-stone-200 border border-stone-700 hover:bg-stone-800 cursor-pointer min-h-[42px]"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-stone-900 text-stone-200 border border-stone-700 hover:bg-stone-800 cursor-pointer min-h-[40px]"
             >
               <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">Ulang Awal</span>
             </button>
 
-            <label className="hidden sm:inline-flex items-center gap-1.5 text-xs text-stone-300 cursor-pointer ml-1">
-              <input
-                type="checkbox"
-                checked={useCountdown}
-                onChange={(e) => setUseCountdown(e.target.checked)}
-                className="accent-[#1E3A8A]"
-              />
-              <span>Hitung 3-2-1</span>
-            </label>
+            <button
+              type="button"
+              onClick={() => setUseCountdown((v) => !v)}
+              title="Hitung mundur 3-2-1 sebelum mulai gulir"
+              aria-pressed={useCountdown}
+              className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-2 text-xs border cursor-pointer min-h-[40px] ${
+                useCountdown
+                  ? 'bg-stone-800 text-amber-300 border-stone-600 font-semibold'
+                  : 'bg-stone-900 text-stone-400 border-stone-700 hover:text-stone-200'
+              }`}
+            >
+              <span>3-2-1</span>
+            </button>
           </div>
 
-          {/* Speed & Font Sliders */}
-          <div className="flex flex-wrap items-center gap-4 text-xs">
-            <div className="flex items-center gap-2">
-              <span className="text-stone-400 whitespace-nowrap">Kecepatan</span>
-              <input
-                type="range"
-                aria-label="Kecepatan scroll teleprompter"
-                min={0.5}
-                max={5}
-                step={0.1}
-                value={speed}
-                onChange={(e) => setSpeed(Number(e.target.value))}
-                className="w-24 sm:w-28 accent-[#1E3A8A] cursor-pointer"
-              />
-              <span className="font-mono tabular-nums text-stone-200 w-9">
+          {/* Stepper Controls for Speed & Font Size (- / + buttons instead of sliders) */}
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs">
+            {/* Speed Stepper */}
+            <div className="inline-flex items-center bg-stone-900 border border-stone-700">
+              <span className="px-2.5 text-stone-400 font-medium">Speed</span>
+              <button
+                type="button"
+                onClick={() => adjustSpeed(-0.2)}
+                disabled={speed <= 0.4}
+                aria-label="Kurangi kecepatan gulir"
+                className="p-2.5 min-w-[38px] min-h-[38px] flex items-center justify-center text-stone-200 hover:bg-stone-800 disabled:opacity-35 border-l border-stone-700 cursor-pointer"
+              >
+                <Minus className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+              <span className="px-2.5 font-mono tabular-nums text-sky-300 font-semibold min-w-[3.4rem] text-center">
                 {speed.toFixed(1)}x
               </span>
+              <button
+                type="button"
+                onClick={() => adjustSpeed(0.2)}
+                disabled={speed >= 5.0}
+                aria-label="Tambah kecepatan gulir"
+                className="p-2.5 min-w-[38px] min-h-[38px] flex items-center justify-center text-stone-200 hover:bg-stone-800 disabled:opacity-35 border-l border-stone-700 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
             </div>
 
-            <div className="flex items-center gap-2">
-              <span className="text-stone-400 whitespace-nowrap">Ukuran Teks</span>
-              <input
-                type="range"
-                aria-label="Ukuran huruf teleprompter"
-                min={28}
-                max={76}
-                step={2}
-                value={fontSize}
-                onChange={(e) => setFontSize(Number(e.target.value))}
-                className="w-24 sm:w-28 accent-[#1E3A8A] cursor-pointer"
-              />
-              <span className="font-mono tabular-nums text-stone-200 w-10">
+            {/* Font Size Stepper */}
+            <div className="inline-flex items-center bg-stone-900 border border-stone-700">
+              <span className="px-2.5 text-stone-400 font-medium">Font</span>
+              <button
+                type="button"
+                onClick={() => adjustFontSize(-4)}
+                disabled={fontSize <= 24}
+                aria-label="Perkecil ukuran teks"
+                className="p-2.5 min-w-[38px] min-h-[38px] flex items-center justify-center text-stone-200 hover:bg-stone-800 disabled:opacity-35 border-l border-stone-700 cursor-pointer"
+              >
+                <Minus className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+              <span className="px-2.5 font-mono tabular-nums text-white font-semibold min-w-[3.4rem] text-center">
                 {fontSize}px
               </span>
+              <button
+                type="button"
+                onClick={() => adjustFontSize(4)}
+                disabled={fontSize >= 80}
+                aria-label="Perbesar ukuran teks"
+                className="p-2.5 min-w-[38px] min-h-[38px] flex items-center justify-center text-stone-200 hover:bg-stone-800 disabled:opacity-35 border-l border-stone-700 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
             </div>
           </div>
 
@@ -750,7 +1210,7 @@ export function StudioTeleprompterModal({
                   disabled={activeIndex === 0}
                   onClick={() => setActiveIndex((i) => Math.max(0, i - 1))}
                   aria-label="Skrip sebelumnya"
-                  className="p-2 text-stone-200 hover:bg-stone-800 disabled:opacity-35 cursor-pointer"
+                  className="p-2 text-stone-200 hover:bg-stone-800 disabled:opacity-35 cursor-pointer min-h-[38px]"
                 >
                   <ChevronLeft className="w-4 h-4" aria-hidden="true" />
                 </button>
@@ -762,7 +1222,7 @@ export function StudioTeleprompterModal({
                   disabled={activeIndex >= queue.length - 1}
                   onClick={() => setActiveIndex((i) => Math.min(queue.length - 1, i + 1))}
                   aria-label="Skrip berikutnya"
-                  className="p-2 text-stone-200 hover:bg-stone-800 disabled:opacity-35 cursor-pointer"
+                  className="p-2 text-stone-200 hover:bg-stone-800 disabled:opacity-35 cursor-pointer min-h-[38px]"
                 >
                   <ChevronRight className="w-4 h-4" aria-hidden="true" />
                 </button>
