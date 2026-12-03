@@ -112,8 +112,12 @@ async function postAi<T>(body: Record<string, unknown>): Promise<T> {
       }
 
       if (!res.ok) {
-        if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt < maxAttempts - 1) {
-          await new Promise((r) => setTimeout(r, retryDelayMs));
+        const canRetryTransient =
+          (res.status === 502 || res.status === 503 || res.status === 504) &&
+          attempt < maxAttempts - 1;
+        const canRetryBurstRateLimit = res.status === 429 && attempt === 0;
+        if (canRetryTransient || canRetryBurstRateLimit) {
+          await new Promise((r) => setTimeout(r, res.status === 429 ? 1800 : retryDelayMs));
           continue;
         }
         throw new Error(cleanClientAiError(data?.error, res.status));

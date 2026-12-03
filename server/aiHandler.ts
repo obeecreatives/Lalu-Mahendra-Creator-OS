@@ -185,15 +185,25 @@ interface ModelAttemptConfig {
 // Keep total serverless execution safely inside Vercel Hobby's 10s timeout
 const TOTAL_SERVER_BUDGET_MS = 9200;
 const MODEL_COOLDOWN_MS = 45_000;
+const RATE_LIMIT_COOLDOWN_MS = 60_000;
 const modelCooldownUntil = new Map<string, number>();
 
-function isModelInCooldown(model: string): boolean {
-  const until = modelCooldownUntil.get(model);
-  return typeof until === 'number' && Date.now() < until;
+function getCooldownKey(model: string, toolTag?: string): string {
+  return toolTag ? `${model}:${toolTag}` : model;
 }
 
-function markModelCooldown(model: string) {
-  modelCooldownUntil.set(model, Date.now() + MODEL_COOLDOWN_MS);
+function isModelInCooldown(model: string, toolTag?: string): boolean {
+  const untilTool = modelCooldownUntil.get(getCooldownKey(model, toolTag));
+  if (typeof untilTool === 'number' && Date.now() < untilTool) return true;
+  if (toolTag) {
+    const untilBase = modelCooldownUntil.get(model);
+    if (typeof untilBase === 'number' && Date.now() < untilBase) return true;
+  }
+  return false;
+}
+
+function markModelCooldown(model: string, durationMs = MODEL_COOLDOWN_MS, toolTag?: string) {
+  modelCooldownUntil.set(getCooldownKey(model, toolTag), Date.now() + durationMs);
 }
 
 function sleep(ms: number): Promise<void> {
@@ -330,35 +340,34 @@ export function formatReadableAiError(err: unknown): { statusCode: number; messa
   };
 }
 
-function buildAttemptPlan(hasBackupProvider: boolean): ModelAttemptConfig[] {
-  const hydrogenCooling = isModelInCooldown('gemini-4-hydrogen');
-  if (hydrogenCooling) {
-    return [
-      {
-        model: 'gemini-3.1-flash-lite',
-        thinkingLevel: ThinkingLevel.MINIMAL,
-        maxAttemptMs: hasBackupProvider ? 3200 : 4400,
-      },
-      {
-        model: 'gemini-3.1-flash-lite',
-        thinkingLevel: ThinkingLevel.MINIMAL,
-        maxAttemptMs: hasBackupProvider ? 2800 : 4200,
-      },
-    ];
-  }
+function buildAttemptPlan(hasBackupProvider: boolean, toolTag?: string): ModelAttemptConfig[] {
+  const plan: ModelAttemptConfig[] = [];
 
-  return [
-    {
+  if (!isModelInCooldown('gemini-4-hydrogen', toolTag)) {
+    plan.push({
       model: 'gemini-4-hydrogen',
       thinkingLevel: ThinkingLevel.LOW,
-      maxAttemptMs: hasBackupProvider ? 3100 : 3700,
-    },
-    {
+      maxAttemptMs: hasBackupProvider ? 3000 : 3500,
+    });
+  }
+
+  if (!isModelInCooldown('gemini-3.1-flash-lite', toolTag)) {
+    plan.push({
       model: 'gemini-3.1-flash-lite',
       thinkingLevel: ThinkingLevel.MINIMAL,
-      maxAttemptMs: hasBackupProvider ? 3000 : 4900,
-    },
-  ];
+      maxAttemptMs: hasBackupProvider ? 3200 : 4800,
+    });
+  }
+
+  if (plan.length === 0 && !hasBackupProvider) {
+    plan.push({
+      model: 'gemini-3.1-flash-lite',
+      thinkingLevel: ThinkingLevel.MINIMAL,
+      maxAttemptMs: 5200,
+    });
+  }
+
+  return plan;
 }
 
 async function discoverActiveBackupModel(
@@ -570,16 +579,24 @@ async function executeJsonAiTask<T extends Record<string, unknown>>(params: {
   parseGeminiText?: (rawText: string | undefined) => T;
   parseGeminiResponse?: (response: GenerateContentResponse) => T;
   budgetMs?: number;
+  toolTag?: string;
+  skipHydrogen?: boolean;
 }): Promise<T> {
   const geminiKeys = getConfiguredGeminiKeys();
   const backupProvider = params.backupTask ? getBackupProvider() : null;
-  const plan = buildAttemptPlan(!!backupProvider);
+  let plan = buildAttemptPlan(!!backupProvider, params.toolTag);
+  if (params.skipHydrogen) {
+    plan = plan.filter((s) => s.model !== 'gemini-4-hydrogen');
+  }
   const budgetMs = params.budgetMs ?? TOTAL_SERVER_BUDGET_MS;
   const deadline = Date.now() + budgetMs;
   const reserveBackupMs = backupProvider ? 2500 : 0;
 
-  let lastError: unknown;
-  let sawTransientError = false;
+  let lastError: unknown = new AiHttpError(
+    429,
+    'Batas permintaan AI sementara tercapai (429). Tunggu sekitar 30–60 detik sebelum mencoba lagi.'
+  );
+  let sawTransientError = plan.length === 0;
 
   for (const key of geminiKeys) {
     const ai = createAiClient(key);
@@ -609,11 +626,13 @@ async function executeJsonAiTask<T extends Record<string, unknown>>(params: {
           throw err;
         }
         sawTransientError = true;
-        if (step.model === 'gemini-4-hydrogen') {
-          markModelCooldown('gemini-4-hydrogen');
-        }
+        markModelCooldown(
+          step.model,
+          parsed.code === 429 ? RATE_LIMIT_COOLDOWN_MS : MODEL_COOLDOWN_MS,
+          params.toolTag
+        );
         if (i < plan.length - 1 && deadline - Date.now() - reserveBackupMs > 1400) {
-          await sleep(220);
+          await sleep(180);
         }
       }
     }
@@ -734,53 +753,254 @@ function htmlToReadableText(html: string): { pageTitle: string; text: string } {
   );
   const metaDesc = (metaDescMatch?.[1] || '').replace(/\s+/g, ' ').trim();
 
-  const stripped = html
+  const cleanBodyHtml = html
     .replace(/<script[\s\S]*?<\/script>/gi, ' ')
     .replace(/<style[\s\S]*?<\/style>/gi, ' ')
     .replace(/<noscript[\s\S]*?<\/noscript>/gi, ' ')
-    .replace(/<svg[\s\S]*?<\/svg>/gi, ' ')
+    .replace(/<svg[\s\S]*?<\/svg>/gi, ' ');
+
+  const withoutChrome = cleanBodyHtml
+    .replace(/<(nav|footer|aside)[\s\S]*?<\/\1>/gi, ' ')
     .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'")
     .replace(/\s+/g, ' ')
     .trim();
 
-  const combined = [metaDesc, stripped].filter(Boolean).join('\n\n').slice(0, 5500);
+  const rawText =
+    withoutChrome.length >= 220
+      ? withoutChrome
+      : cleanBodyHtml.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+
+  const stripped = decodeHtmlEntities(rawText);
+  const combined = [metaDesc, stripped].filter(Boolean).join('\n\n').slice(0, 3600);
   return { pageTitle, text: combined };
 }
 
+function decodeHtmlEntities(input: string): string {
+  return input
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&#x27;/gi, "'")
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 async function fetchPublicPageText(url: URL): Promise<{ pageTitle: string; text: string } | null> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 2800);
+  const deadline = Date.now() + 3000;
+  let currentUrl = url;
+
   try {
-    const res = await fetch(url.toString(), {
-      method: 'GET',
-      redirect: 'manual',
-      signal: controller.signal,
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; CreatorOSResearchBot/1.0)',
-        Accept: 'text/html,application/xhtml+xml,text/plain;q=0.9',
-      },
-    });
-    if (!res.ok) return null;
+    for (let hop = 0; hop <= 2; hop++) {
+      const remaining = deadline - Date.now();
+      if (remaining < 400) return null;
 
-    const contentType = (res.headers.get('content-type') || '').toLowerCase();
-    if (!contentType.includes('text/') && !contentType.includes('xhtml')) {
-      return null;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), remaining);
+      try {
+        const res = await fetch(currentUrl.toString(), {
+          method: 'GET',
+          redirect: 'manual',
+          signal: controller.signal,
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+            Accept: 'text/html,application/xhtml+xml,text/plain;q=0.9',
+            'Accept-Language': 'id-ID,id;q=0.9,en;q=0.8',
+          },
+        });
+
+        if (res.status >= 300 && res.status < 400) {
+          const location = res.headers.get('location');
+          if (!location || hop === 2) return null;
+          const nextRaw = new URL(location, currentUrl.toString()).toString();
+          currentUrl = await validatePublicHttpUrl(nextRaw);
+          continue;
+        }
+
+        if (!res.ok) return null;
+
+        const contentType = (res.headers.get('content-type') || '').toLowerCase();
+        if (!contentType.includes('text/') && !contentType.includes('xhtml')) {
+          return null;
+        }
+
+        const raw = await res.text();
+        const truncatedHtml = raw.slice(0, 140_000);
+        const extracted = htmlToReadableText(truncatedHtml);
+        if (extracted.text.length < 180) return null;
+        return extracted;
+      } finally {
+        clearTimeout(timer);
+      }
     }
-
-    const raw = await res.text();
-    const truncatedHtml = raw.slice(0, 140_000);
-    const extracted = htmlToReadableText(truncatedHtml);
-    if (extracted.text.length < 180) return null;
-    return extracted;
+    return null;
   } catch {
     return null;
-  } finally {
-    clearTimeout(timer);
   }
+}
+
+interface WebSearchSnippet {
+  title: string;
+  url: string;
+  snippet: string;
+}
+
+function buildConciseSearchQuery(rawText: string, suffix = ''): string {
+  const cleaned = rawText
+    .replace(/https?:\/\/\S+/gi, ' ')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const tokens = cleaned
+    .split(' ')
+    .filter((w) => w.length > 1)
+    .filter((w, idx) => !(idx === 0 && /^\d+$/.test(w)));
+  const core = tokens.slice(0, 5).join(' ');
+  return [core, suffix].filter(Boolean).join(' ').trim().slice(0, 120);
+}
+
+function parseDuckDuckGoResults(
+  html: string,
+  mode: 'lite' | 'html'
+): WebSearchSnippet[] {
+  const linkRegex =
+    mode === 'lite'
+      ? /<a[^>]*class=["']result-link["'][^>]*>([\s\S]*?)<\/a>/gi
+      : /<a[^>]*class=["'][^"']*result__a[^"']*["'][^>]*>([\s\S]*?)<\/a>/gi;
+  const snippetRegex =
+    mode === 'lite'
+      ? /<td[^>]*class=["']result-snippet["'][^>]*>([\s\S]*?)<\/td>/gi
+      : /<a[^>]*class=["'][^"']*result__snippet[^"']*["'][^>]*>([\s\S]*?)<\/a>/gi;
+
+  const rawLinks = [...html.matchAll(linkRegex)].map((m) => {
+    const fullTag = m[0];
+    const hrefMatch = fullTag.match(/href=["']([^"']+)["']/i);
+    return {
+      rawHref: hrefMatch?.[1] || '',
+      title: decodeHtmlEntities(m[1].replace(/<[^>]+>/g, ' ')),
+    };
+  });
+
+  const rawSnippets = [...html.matchAll(snippetRegex)].map((m) =>
+    decodeHtmlEntities(m[1].replace(/<[^>]+>/g, ' '))
+  );
+
+  const seen = new Set<string>();
+  const results: WebSearchSnippet[] = [];
+
+  for (let i = 0; i < rawLinks.length && results.length < 6; i++) {
+    let cleanUrl = rawLinks[i].rawHref;
+    const uddg = cleanUrl.match(/[?&]uddg=([^&]+)/);
+    if (uddg) {
+      try {
+        cleanUrl = decodeURIComponent(uddg[1]);
+      } catch {
+        // Keep original
+      }
+    }
+    if (cleanUrl.startsWith('//')) cleanUrl = `https:${cleanUrl}`;
+    if (!cleanUrl.startsWith('https://') && !cleanUrl.startsWith('http://')) continue;
+    const normalized = cleanUrl.replace(/\/+$/, '');
+    if (seen.has(normalized)) continue;
+    seen.add(normalized);
+
+    results.push({
+      title: (rawLinks[i].title || new URL(cleanUrl).hostname).slice(0, 120),
+      url: cleanUrl,
+      snippet: (rawSnippets[i] || '').slice(0, 380),
+    });
+  }
+
+  return results;
+}
+
+async function fetchWebSearchSnippets(
+  query: string,
+  timeoutMs = 2600
+): Promise<WebSearchSnippet[]> {
+  const cleanQuery = query.replace(/\s+/g, ' ').trim().slice(0, 120);
+  if (!cleanQuery) return [];
+
+  const deadline = Date.now() + timeoutMs;
+  const browserUa =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+
+  const tryFetchText = async (url: string, accept: string): Promise<string | null> => {
+    const rem = deadline - Date.now();
+    if (rem < 400) return null;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), Math.min(rem, 1500));
+    try {
+      const res = await fetch(url, {
+        method: 'GET',
+        signal: controller.signal,
+        headers: {
+          'User-Agent': browserUa,
+          Accept: accept,
+          'Accept-Language': 'id-ID,id;q=0.9,en;q=0.8',
+        },
+      });
+      if (res.status !== 200) return null;
+      return await res.text();
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  // 1. Try DuckDuckGo Lite
+  const liteHtml = await tryFetchText(
+    `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(cleanQuery)}`,
+    'text/html,application/xhtml+xml'
+  );
+  if (liteHtml) {
+    const liteResults = parseDuckDuckGoResults(liteHtml, 'lite');
+    if (liteResults.length > 0) return liteResults;
+  }
+
+  // 2. Try DuckDuckGo HTML if Lite returned 202 or empty
+  const ddgHtml = await tryFetchText(
+    `https://html.duckduckgo.com/html/?q=${encodeURIComponent(cleanQuery)}`,
+    'text/html,application/xhtml+xml'
+  );
+  if (ddgHtml) {
+    const htmlResults = parseDuckDuckGoResults(ddgHtml, 'html');
+    if (htmlResults.length > 0) return htmlResults;
+  }
+
+  // 3. Try Google News RSS (always 200, no bot challenge)
+  const rssXml = await tryFetchText(
+    `https://news.google.com/rss/search?q=${encodeURIComponent(cleanQuery)}&hl=id&gl=ID&ceid=ID:id`,
+    'application/rss+xml,application/xml,text/xml'
+  );
+  if (rssXml) {
+    const itemMatches = [...rssXml.matchAll(/<item>([\s\S]*?)<\/item>/gi)];
+    const results: WebSearchSnippet[] = [];
+    for (const m of itemMatches) {
+      if (results.length >= 6) break;
+      const itemXml = m[1];
+      const title = decodeHtmlEntities(
+        (itemXml.match(/<title>([\s\S]*?)<\/title>/i)?.[1] || '').replace(/<!\[CDATA\[|\]\]>/g, '')
+      );
+      const link = (itemXml.match(/<link>([\s\S]*?)<\/link>/i)?.[1] || '').trim();
+      const sourceName = decodeHtmlEntities(
+        itemXml.match(/<source[^>]*>([\s\S]*?)<\/source>/i)?.[1] || ''
+      );
+      const pubDate = (itemXml.match(/<pubDate>([\s\S]*?)<\/pubDate>/i)?.[1] || '').trim();
+      if (!link.startsWith('http')) continue;
+      results.push({
+        title: title.slice(0, 120),
+        url: link,
+        snippet: [title, sourceName ? `Sumber: ${sourceName}` : '', pubDate].filter(Boolean).join(' · '),
+      });
+    }
+    if (results.length > 0) return results;
+  }
+
+  return [];
 }
 
 function extractJsonObject(rawText: string | undefined): Record<string, unknown> {
@@ -891,6 +1111,7 @@ Sumber Riset / Konteks: ${payload.researchSource || 'Observasi lapangan studio &
   }
 
   if (payload.action === 'ingest-url') {
+    const ingestStartedAt = Date.now();
     const validatedUrl = await validatePublicHttpUrl(payload.url);
     const fetched = await fetchPublicPageText(validatedUrl);
 
@@ -910,7 +1131,7 @@ Tugas:
 2. Ciptakan 3 angle konten ("angles") khas Creative Director & Mentor yang membingkai ulang temuan artikel/halaman tersebut tanpa menjiplak mentah.`;
 
       return executeJsonAiTask({
-        budgetMs: 6400,
+        budgetMs: Math.max(5500, 9200 - (Date.now() - ingestStartedAt)),
         buildGeminiParams: (model, thinkingLevel) => ({
           model,
           contents: userPrompt,
@@ -971,12 +1192,14 @@ Tugas:
       });
     }
 
-    // Fallback: use Gemini built-in urlContext tool for JS-rendered / protected pages
-    return executeJsonAiTask({
-      budgetMs: 8200,
-      buildGeminiParams: (model, thinkingLevel) => ({
-        model,
-        contents: `Baca isi URL berikut: ${validatedUrl.toString()}
+    // Fallback: use Gemini built-in urlContext tool or search snippets + backup LLM
+    try {
+      return await executeJsonAiTask({
+        budgetMs: 4800,
+        toolTag: 'urlContext',
+        buildGeminiParams: (model, thinkingLevel) => ({
+          model,
+          contents: `Baca isi URL berikut: ${validatedUrl.toString()}
 Pilar Target: ${payload.pillar}
 
 Kembalikan HANYA JSON murni (tanpa markdown code block) dengan struktur persis:
@@ -993,13 +1216,54 @@ Kembalikan HANYA JSON murni (tanpa markdown code block) dengan struktur persis:
   ]
 }
 Berikan tepat 3 objek dalam array angles.`,
-        config: {
-          systemInstruction: CREATOR_PERSONA,
-          thinkingConfig: { thinkingLevel },
-          tools: [{ urlContext: {} }],
-        },
-      }),
-    });
+          config: {
+            systemInstruction: CREATOR_PERSONA,
+            thinkingConfig: { thinkingLevel },
+            tools: [{ urlContext: {} }],
+          },
+        }),
+      });
+    } catch (urlCtxErr) {
+      const backupProvider = getBackupProvider();
+      if (!backupProvider) throw urlCtxErr;
+
+      const slugWords = validatedUrl.pathname.replace(/[-_/]+/g, ' ').trim();
+      const snippets = await fetchWebSearchSnippets(
+        `${validatedUrl.hostname} ${slugWords}`.slice(0, 120),
+        2200
+      );
+      const snippetContext = snippets
+        .map((s, idx) => `${idx + 1}. ${s.title} (${s.url}): ${s.snippet}`)
+        .join('\n');
+
+      const fallbackPrompt = `Serap konteks referensi web berikut dan ubah menjadi bahan riset konten berotoritas tinggi untuk Lalu Mahendra:
+URL Sumber: ${validatedUrl.toString()}
+Pilar Target: ${payload.pillar}
+Cuplikan Pencarian Terkait:
+${snippetContext || `Topik dari slug URL: ${slugWords || validatedUrl.hostname}`}
+
+Tugas:
+1. Rangkum "sourceTitle" singkat (maks 100 karakter) dan "summaryInsight" tajam (2-3 kalimat inti yang relevan bagi kreator, fotografer komersial, atau UMKM).
+2. Ciptakan 3 angle konten ("angles") khas Creative Director & Mentor.`;
+
+      return callBackupJsonProvider(
+        backupProvider,
+        fallbackPrompt,
+        `{
+  "sourceTitle": "judul singkat artikel maks 100 karakter",
+  "summaryInsight": "ringkasan 2-3 kalimat temuan inti",
+  "angles": [
+    {
+      "title": "judul ringkas konten",
+      "hook3s": "kalimat pembuka 3 detik pertama tanpa basa-basi",
+      "angleType": "Kontrarian / Bedah Kasus / Dampak Komersial",
+      "whyItWorks": "alasan psikologis & algoritmik"
+    }
+  ]
+}`,
+        3200
+      );
+    }
   }
 
   if (payload.action === 'rehook') {
@@ -1225,7 +1489,30 @@ Profile Visits: ${payload.profileVisits} -> New Follows: ${payload.newFollows} (
       );
     }
 
-    const userPrompt = `Cari 2 sampai 3 data statistik, survei, atau temuan riset analitik KREDIBEL dari web menggunakan Google Search untuk memperkuat sekaligus menguji objektivitas opini konten berikut:
+    const normalizeBenchmarkRows = (rawList: unknown) => {
+      if (!Array.isArray(rawList)) return [];
+      return rawList
+        .slice(0, 3)
+        .map((item) => {
+          const row = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+          return {
+            metricLabel: String(row.metricLabel || 'Temuan Data').trim().slice(0, 80),
+            finding: String(row.finding || '').trim(),
+            sourceName: String(row.sourceName || 'Sumber Riset').trim().slice(0, 100),
+            year: String(row.year || '').trim().slice(0, 20),
+            comparisonAngle: String(row.comparisonAngle || '').trim(),
+          };
+        })
+        .filter((b) => b.finding.length > 0);
+    };
+
+    const startedAt = Date.now();
+    const hasGeminiSearchQuota =
+      !isModelInCooldown('gemini-4-hydrogen', 'googleSearch') ||
+      !isModelInCooldown('gemini-3.1-flash-lite', 'googleSearch');
+
+    if (hasGeminiSearchQuota) {
+      const userPrompt = `Cari 2 sampai 3 data statistik, survei, atau temuan riset analitik KREDIBEL dari web menggunakan Google Search untuk memperkuat sekaligus menguji objektivitas opini konten berikut:
 Topik / Judul: "${topic || summary.slice(0, 140)}"
 Pilar Konten: ${payload.pillar}
 Intisari / Opini Awal: ${summary || topic}
@@ -1248,41 +1535,113 @@ Aturan ketat:
   ]
 }`;
 
-    return executeJsonAiTask({
-      budgetMs: 8500,
-      buildGeminiParams: (model, thinkingLevel) => ({
-        model,
-        contents: userPrompt,
-        config: {
-          systemInstruction: CREATOR_PERSONA,
-          thinkingConfig: { thinkingLevel },
-          tools: [{ googleSearch: {} }],
-        },
-      }),
-      parseGeminiResponse: (response) => {
-        const parsed = extractJsonObject(response.text);
-        const rawList = Array.isArray(parsed.benchmarks) ? parsed.benchmarks : [];
-        const benchmarks = rawList
-          .slice(0, 3)
-          .map((item) => {
-            const row = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+      try {
+        return await executeJsonAiTask({
+          budgetMs: 4200,
+          toolTag: 'googleSearch',
+          buildGeminiParams: (model, thinkingLevel) => ({
+            model,
+            contents: userPrompt,
+            config: {
+              systemInstruction: CREATOR_PERSONA,
+              thinkingConfig: { thinkingLevel },
+              tools: [{ googleSearch: {} }],
+            },
+          }),
+          parseGeminiResponse: (response) => {
+            const parsed = extractJsonObject(response.text);
             return {
-              metricLabel: String(row.metricLabel || 'Temuan Data').trim().slice(0, 80),
-              finding: String(row.finding || '').trim(),
-              sourceName: String(row.sourceName || 'Sumber Riset').trim().slice(0, 100),
-              year: String(row.year || '').trim().slice(0, 20),
-              comparisonAngle: String(row.comparisonAngle || '').trim(),
+              searchFocus: String(parsed.searchFocus || '').trim(),
+              benchmarks: normalizeBenchmarkRows(parsed.benchmarks),
+              sources: extractGroundedSources(response),
             };
-          })
-          .filter((b) => b.finding.length > 0);
+          },
+        });
+      } catch (err) {
+        const parsedErr = parseUpstreamError(err);
+        if (!isTransientError(parsedErr.code, parsedErr.message) && parsedErr.code !== 403) {
+          throw err;
+        }
+      }
+    }
 
-        return {
-          searchFocus: String(parsed.searchFocus || '').trim(),
-          benchmarks,
-          sources: extractGroundedSources(response),
-        };
-      },
-    });
+    // Fallback: Live DuckDuckGo / Google News search + Backup Server (or plain Gemini without search tool)
+    const elapsed = Date.now() - startedAt;
+    const remainingBudget = Math.max(2500, 9000 - elapsed);
+    const searchQuery = buildConciseSearchQuery(topic || summary, 'statistik');
+    const snippets = await fetchWebSearchSnippets(searchQuery, Math.min(2600, remainingBudget - 1200));
+
+    if (snippets.length === 0) {
+      throw new AiHttpError(
+        429,
+        'Pencarian data Google Search Gemini sedang mencapai batas sementara (429) dan pencarian web cadangan belum menemukan hasil. Coba lagi 30 detik lagi.'
+      );
+    }
+
+    const snippetBlock = snippets
+      .map(
+        (s, idx) =>
+          `[${idx + 1}] Judul: ${s.title}\nURL: ${s.url}\nCuplikan: ${s.snippet}`
+      )
+      .join('\n\n');
+
+    const synthesisPrompt = `Ekstrak 2 sampai 3 data statistik, survei, atau temuan riset analitik KREDIBEL untuk memperkuat/menguji opini konten berikut:
+Topik / Judul: "${topic || summary.slice(0, 140)}"
+Pilar Konten: ${payload.pillar}
+Intisari / Opini Awal: ${summary || topic}
+
+Cuplikan Hasil Pencarian Web Aktual:
+${snippetBlock}
+
+ATURAN KETAT:
+- HANYA gunakan fakta, angka, lembaga, dan tahun yang tertulis langsung pada Cuplikan Hasil Pencarian Web Aktual di atas.
+- DILARANG mengarang angka atau lembaga yang tidak ada di cuplikan.`;
+
+    const jsonContract = `{
+  "searchFocus": "1 kalimat ringkas fokus komparasi analitik",
+  "benchmarks": [
+    {
+      "metricLabel": "label metrik/temuan singkat maks 60 karakter",
+      "finding": "fakta angka/statistik spesifik dari cuplikan web (1-2 kalimat bahasa Indonesia)",
+      "sourceName": "nama lembaga/publikasi sesuai cuplikan",
+      "year": "tahun data sesuai cuplikan",
+      "comparisonAngle": "cara mengkontraskan atau menguatkan opini kreator dengan data ini (1 kalimat)"
+    }
+  ]
+}`;
+
+    const backupProvider = getBackupProvider();
+    const afterSearchRemaining = Math.max(1500, 9200 - (Date.now() - startedAt));
+    let synthesized: Record<string, unknown>;
+
+    if (backupProvider) {
+      synthesized = await callBackupJsonProvider(
+        backupProvider,
+        synthesisPrompt,
+        jsonContract,
+        afterSearchRemaining
+      );
+    } else {
+      synthesized = await executeJsonAiTask({
+        budgetMs: afterSearchRemaining,
+        skipHydrogen: true,
+        buildGeminiParams: (model, thinkingLevel) => ({
+          model,
+          contents: `${synthesisPrompt}\n\nKembalikan HANYA JSON murni sesuai struktur:\n${jsonContract}`,
+          config: {
+            systemInstruction: CREATOR_PERSONA,
+            thinkingConfig: { thinkingLevel },
+            responseMimeType: 'application/json',
+          },
+        }),
+      });
+    }
+
+    return {
+      searchFocus: String(synthesized.searchFocus || '').trim(),
+      benchmarks: normalizeBenchmarkRows(synthesized.benchmarks),
+      sources: snippets.map((s) => ({ title: s.title, url: s.url })),
+    };
   }
 
   throw new AiHttpError(400, 'Aksi AI tidak dikenali.');
