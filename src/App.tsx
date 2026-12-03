@@ -5,6 +5,7 @@ import {
   Camera,
   Columns3,
   Download,
+  ExternalLink,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -579,6 +580,29 @@ export default function App() {
               </button>
             );
           })}
+          <div className="pt-4 mt-4 border-t border-stone-200 space-y-1">
+            <p className="px-3 text-[10px] uppercase tracking-wider font-semibold text-stone-400 mb-1">
+              Studio Eksternal (Google AI Pro)
+            </p>
+            <a
+              href="https://gemini.google.com/app"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-stone-700 hover:bg-stone-50 hover:text-[#1E3A8A] transition-colors whitespace-nowrap"
+            >
+              <span>Buka Gemini App</span>
+              <ExternalLink className="w-3.5 h-3.5 shrink-0 text-stone-400" aria-hidden="true" />
+            </a>
+            <a
+              href="https://flow.google"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-stone-700 hover:bg-stone-50 hover:text-[#1E3A8A] transition-colors whitespace-nowrap"
+            >
+              <span>Buka Google Flow</span>
+              <ExternalLink className="w-3.5 h-3.5 shrink-0 text-stone-400" aria-hidden="true" />
+            </a>
+          </div>
         </nav>
 
         <div className="p-4 border-t border-stone-200 space-y-4">
@@ -696,6 +720,31 @@ export default function App() {
                   </button>
                 );
               })}
+              <div className="pt-3 mt-3 border-t border-stone-200 space-y-1">
+                <p className="px-3 text-[10px] uppercase tracking-wider font-semibold text-stone-400 mb-1">
+                  Studio Eksternal (Google AI Pro)
+                </p>
+                <a
+                  href="https://gemini.google.com/app"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setMobileNavOpen(false)}
+                  className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-stone-700 hover:bg-stone-50 hover:text-[#1E3A8A]"
+                >
+                  <span>Buka Gemini App</span>
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0 text-stone-400" aria-hidden="true" />
+                </a>
+                <a
+                  href="https://flow.google"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setMobileNavOpen(false)}
+                  className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-stone-700 hover:bg-stone-50 hover:text-[#1E3A8A]"
+                >
+                  <span>Buka Google Flow</span>
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0 text-stone-400" aria-hidden="true" />
+                </a>
+              </div>
             </nav>
 
             <div className="p-4 border-t border-stone-200 space-y-3 pb-safe">

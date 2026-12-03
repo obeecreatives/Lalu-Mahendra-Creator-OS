@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Camera, Check, Copy, Sparkles, X } from 'lucide-react';
+import { Camera, Check, Copy, ExternalLink, Sparkles, X } from 'lucide-react';
 import {
   requestPhotoPrompt,
   type PhotoPromptFormat,
   type PhotoPromptResult,
 } from '../services/aiService';
 import type { TargetAccount } from '../types/creator';
+
+const GEMINI_APP_URL = 'https://gemini.google.com/app';
+const GOOGLE_FLOW_URL = 'https://flow.google';
 
 const FORMAT_OPTIONS: Array<{
   id: PhotoPromptFormat;
@@ -303,10 +306,40 @@ export function PhotoPromptDirector({
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <span className="text-[11px] font-mono tabular-nums text-stone-500">
-          Akun: {initialTargetAccount} · Rasio{' '}
-          {FORMAT_OPTIONS.find((f) => f.id === visualFormat)?.spec}
-        </span>
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="text-[11px] font-mono tabular-nums text-stone-500">
+            Akun: {initialTargetAccount} · Rasio{' '}
+            {FORMAT_OPTIONS.find((f) => f.id === visualFormat)?.spec}
+          </span>
+          <div className="flex items-center gap-2 text-xs">
+            <a
+              href={GEMINI_APP_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => {
+                const textToCopy = result?.combinedReadyPrompt || savedPrompt;
+                if (textToCopy) handleCopy(textToCopy, 'launch-gemini');
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 font-medium text-[#1E3A8A] bg-white border border-stone-300 hover:border-[#1E3A8A] transition-colors whitespace-nowrap"
+            >
+              <span>{copiedKey === 'launch-gemini' ? 'Tersalin · Gemini' : 'Buka Gemini'}</span>
+              <ExternalLink className="w-3 h-3" aria-hidden="true" />
+            </a>
+            <a
+              href={GOOGLE_FLOW_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => {
+                const textToCopy = result?.combinedReadyPrompt || savedPrompt;
+                if (textToCopy) handleCopy(textToCopy, 'launch-flow');
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 font-medium text-stone-800 bg-white border border-stone-300 hover:border-stone-600 transition-colors whitespace-nowrap"
+            >
+              <span>{copiedKey === 'launch-flow' ? 'Tersalin · Flow' : 'Buka Google Flow'}</span>
+              <ExternalLink className="w-3 h-3" aria-hidden="true" />
+            </a>
+          </div>
+        </div>
         <button
           type="button"
           disabled={loading}
@@ -371,6 +404,32 @@ export function PhotoPromptDirector({
                     {copiedKey === 'combined' ? 'Prompt Tersalin' : 'Salin Prompt Lengkap'}
                   </span>
                 </button>
+
+                <a
+                  href={GEMINI_APP_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => handleCopy(result.combinedReadyPrompt, 'gemini')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#1E3A8A] bg-white border border-[#1E3A8A] hover:bg-blue-50 cursor-pointer whitespace-nowrap"
+                >
+                  <span>
+                    {copiedKey === 'gemini' ? 'Tersalin & Buka Gemini' : 'Salin & Buka Gemini'}
+                  </span>
+                  <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                </a>
+
+                <a
+                  href={GOOGLE_FLOW_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => handleCopy(result.combinedReadyPrompt, 'flow')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-stone-900 hover:bg-stone-800 cursor-pointer whitespace-nowrap"
+                >
+                  <span>
+                    {copiedKey === 'flow' ? 'Tersalin & Buka Flow' : 'Salin & Buka Google Flow'}
+                  </span>
+                  <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                </a>
 
                 {onApplyToCard && (
                   <button
@@ -502,15 +561,37 @@ export function PhotoPromptDirector({
             <label className="text-[11px] font-semibold uppercase tracking-wider text-stone-600">
               Brief Prompt Visual Tersimpan di Kartu (Untuk Tim Desain &amp; Asisten)
             </label>
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               {savedPrompt && (
-                <button
-                  type="button"
-                  onClick={() => handleCopy(savedPrompt, 'saved')}
-                  className="text-xs font-medium text-[#1E3A8A] hover:underline cursor-pointer"
-                >
-                  {copiedKey === 'saved' ? 'Tersalin' : 'Salin Brief Tersimpan'}
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => handleCopy(savedPrompt, 'saved')}
+                    className="text-xs font-medium text-[#1E3A8A] hover:underline cursor-pointer"
+                  >
+                    {copiedKey === 'saved' ? 'Tersalin' : 'Salin Brief Tersimpan'}
+                  </button>
+                  <a
+                    href={GEMINI_APP_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => handleCopy(savedPrompt, 'saved-gemini')}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-stone-700 hover:text-[#1E3A8A] hover:underline"
+                  >
+                    <span>{copiedKey === 'saved-gemini' ? 'Tersalin · Gemini' : 'Salin & Buka Gemini'}</span>
+                    <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                  </a>
+                  <a
+                    href={GOOGLE_FLOW_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => handleCopy(savedPrompt, 'saved-flow')}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-stone-700 hover:text-[#1E3A8A] hover:underline"
+                  >
+                    <span>{copiedKey === 'saved-flow' ? 'Tersalin · Flow' : 'Salin & Buka Flow'}</span>
+                    <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                  </a>
+                </>
               )}
               <span className="text-[11px] font-mono tabular-nums text-stone-400">
                 {savedPrompt.length}/3000
