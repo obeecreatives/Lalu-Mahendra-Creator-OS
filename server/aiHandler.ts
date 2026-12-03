@@ -102,35 +102,57 @@ function createAiClient(apiKey: string): GoogleGenAI {
 interface BackupProviderConfig {
   name: string;
   endpoint: string;
+  modelsEndpoint: string;
   apiKey: string;
-  model: string;
+  models: string[];
 }
+
+const cachedBackupModel = new Map<string, string>();
 
 function getBackupProvider(): BackupProviderConfig | null {
   const groqKey = (process.env.GROQ_API_KEY || '').trim();
   const customKey = (process.env.BACKUP_AI_API_KEY || '').trim();
+  const configuredModel = (process.env.BACKUP_AI_MODEL || '').trim();
 
   if (customKey) {
     const rawBase = (
       process.env.BACKUP_AI_BASE_URL ||
       (groqKey ? 'https://api.groq.com/openai/v1' : 'https://openrouter.ai/api/v1')
     ).replace(/\/+$/, '');
+    const baseWithoutChat = rawBase.replace(/\/chat\/completions$/, '');
+    const endpoint = rawBase.endsWith('/chat/completions')
+      ? rawBase
+      : `${baseWithoutChat}/chat/completions`;
+    const defaults = baseWithoutChat.includes('groq.com')
+      ? ['openai/gpt-oss-120b', 'llama-3.1-8b-instant', 'openai/gpt-oss-20b']
+      : ['openai/gpt-oss-120b', 'google/gemini-2.5-flash'];
+    const models = Array.from(
+      new Set([configuredModel, ...defaults].filter(Boolean))
+    );
     return {
       name: 'Backup AI Server',
-      endpoint: rawBase.endsWith('/chat/completions')
-        ? rawBase
-        : `${rawBase}/chat/completions`,
+      endpoint,
+      modelsEndpoint: `${baseWithoutChat}/models`,
       apiKey: customKey,
-      model: (process.env.BACKUP_AI_MODEL || 'llama-3.3-70b-versatile').trim(),
+      models,
     };
   }
 
   if (groqKey) {
+    const defaults = [
+      'openai/gpt-oss-120b',
+      'llama-3.1-8b-instant',
+      'openai/gpt-oss-20b',
+    ];
+    const models = Array.from(
+      new Set([configuredModel, ...defaults].filter(Boolean))
+    );
     return {
       name: 'Groq Backup Server',
       endpoint: 'https://api.groq.com/openai/v1/chat/completions',
+      modelsEndpoint: 'https://api.groq.com/openai/v1/models',
       apiKey: groqKey,
-      model: (process.env.BACKUP_AI_MODEL || 'llama-3.3-70b-versatile').trim(),
+      models,
     };
   }
 
@@ -330,15 +352,91 @@ function buildAttemptPlan(hasBackupProvider: boolean): ModelAttemptConfig[] {
   ];
 }
 
-async function callBackupJsonProvider(
+async function discoverActiveBackupModel(
   provider: BackupProviderConfig,
+  excludeModels: Set<string>,
+  timeoutMs: number
+): Promise<string | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.min(timeoutMs, 1200));
+  try {
+    const res = await fetch(provider.modelsEndpoint, {
+      method: 'GET',
+      signal: controller.signal,
+      headers: {
+        Authorization: `Bearer ${provider.apiKey}`,
+      },
+    });
+    if (!res.ok) return null;
+    const body = (await res.json()) as {
+      data?: Array<{ id?: string; active?: boolean }>;
+    };
+    const candidates = (body.data || [])
+      .filter((m) => m.id && m.active !== false && !excludeModels.has(m.id))
+      .map((m) => m.id as string)
+      .filter((id) => {
+        const lower = id.toLowerCase();
+        return (
+          !lower.includes('whisper') &&
+          !lower.includes('guard') &&
+          !lower.includes('tts') &&
+          !lower.includes('playai') &&
+          !lower.includes('orpheus') &&
+          !lower.includes('embed')
+        );
+      });
+
+    if (candidates.length === 0) return null;
+
+    const preferenceOrder = [
+      'gpt-oss-120b',
+      'llama-4',
+      'llama-3.3',
+      'qwen',
+      'llama-3.1-8b-instant',
+      'gpt-oss-20b',
+    ];
+    for (const pattern of preferenceOrder) {
+      const hit = candidates.find((id) => id.toLowerCase().includes(pattern));
+      if (hit) return hit;
+    }
+    return candidates[0];
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function sendBackupCompletion(
+  provider: BackupProviderConfig,
+  modelId: string,
   userPrompt: string,
   jsonContract: string,
+  useJsonResponseFormat: boolean,
   timeoutMs: number
-): Promise<Record<string, unknown>> {
+): Promise<{ ok: true; data: Record<string, unknown> } | { ok: false; status: number; errText: string }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
+    const bodyPayload: Record<string, unknown> = {
+      model: modelId,
+      temperature: 0.5,
+      messages: [
+        {
+          role: 'system',
+          content: `${CREATOR_PERSONA}\n\nPENTING: Kembalikan HANYA JSON murni yang valid tanpa teks pembuka/penutup atau markdown.\nStruktur JSON yang wajib dipenuhi:\n${jsonContract}`,
+        },
+        {
+          role: 'user',
+          content: userPrompt,
+        },
+      ],
+    };
+    if (useJsonResponseFormat) {
+      bodyPayload.response_format = { type: 'json_object' };
+    }
+
     const res = await fetch(provider.endpoint, {
       method: 'POST',
       signal: controller.signal,
@@ -346,29 +444,12 @@ async function callBackupJsonProvider(
         'Content-Type': 'application/json',
         Authorization: `Bearer ${provider.apiKey}`,
       },
-      body: JSON.stringify({
-        model: provider.model,
-        temperature: 0.5,
-        response_format: { type: 'json_object' },
-        messages: [
-          {
-            role: 'system',
-            content: `${CREATOR_PERSONA}\n\nPENTING: Kembalikan HANYA JSON murni yang valid tanpa teks pembuka/penutup atau markdown.\nStruktur JSON yang wajib dipenuhi:\n${jsonContract}`,
-          },
-          {
-            role: 'user',
-            content: userPrompt,
-          },
-        ],
-      }),
+      body: JSON.stringify(bodyPayload),
     });
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
-      throw new AiHttpError(
-        res.status,
-        `${provider.name} gagal (${res.status}): ${errText.slice(0, 180)}`
-      );
+      return { ok: false, status: res.status, errText };
     }
 
     const payload = (await res.json()) as {
@@ -376,12 +457,99 @@ async function callBackupJsonProvider(
     };
     const content = payload.choices?.[0]?.message?.content;
     if (!content) {
-      throw new AiHttpError(502, `${provider.name} mengembalikan respons kosong.`);
+      return { ok: false, status: 502, errText: `${provider.name} mengembalikan respons kosong.` };
     }
-    return extractJsonObject(content);
+    return { ok: true, data: extractJsonObject(content) };
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function callBackupJsonProvider(
+  provider: BackupProviderConfig,
+  userPrompt: string,
+  jsonContract: string,
+  timeoutMs: number
+): Promise<Record<string, unknown>> {
+  const deadline = Date.now() + timeoutMs;
+  const cached = cachedBackupModel.get(provider.endpoint);
+  const initialQueue = Array.from(new Set([cached, ...provider.models].filter(Boolean))) as string[];
+  const triedModels = new Set<string>();
+  let lastStatus = 502;
+  let lastErrText = '';
+  let discoveredOnce = false;
+
+  const tryModel = async (modelId: string): Promise<Record<string, unknown> | null> => {
+    triedModels.add(modelId);
+    const rem = deadline - Date.now();
+    if (rem < 600) return null;
+
+    let attempt = await sendBackupCompletion(
+      provider,
+      modelId,
+      userPrompt,
+      jsonContract,
+      true,
+      rem
+    );
+
+    if (!attempt.ok && attempt.status === 400) {
+      const lowerErr = attempt.errText.toLowerCase();
+      if (lowerErr.includes('response_format') || lowerErr.includes('json')) {
+        const rem2 = deadline - Date.now();
+        if (rem2 >= 600) {
+          attempt = await sendBackupCompletion(
+            provider,
+            modelId,
+            userPrompt,
+            jsonContract,
+            false,
+            rem2
+          );
+        }
+      }
+    }
+
+    if (attempt.ok) {
+      cachedBackupModel.set(provider.endpoint, modelId);
+      return attempt.data;
+    }
+
+    lastStatus = attempt.status;
+    lastErrText = attempt.errText;
+    return null;
+  };
+
+  for (const modelId of initialQueue) {
+    const result = await tryModel(modelId);
+    if (result) return result;
+
+    const lower = lastErrText.toLowerCase();
+    const isMissingModel =
+      lastStatus === 404 ||
+      lower.includes('model_not_found') ||
+      lower.includes('model_decommissioned') ||
+      lower.includes('does not exist');
+
+    if (isMissingModel && !discoveredOnce) {
+      discoveredOnce = true;
+      const rem = deadline - Date.now();
+      if (rem >= 900) {
+        const discovered = await discoverActiveBackupModel(provider, triedModels, rem);
+        if (discovered) {
+          const discoveredResult = await tryModel(discovered);
+          if (discoveredResult) return discoveredResult;
+        }
+      }
+    } else if (!isMissingModel) {
+      break;
+    }
+  }
+
+  throw new AiHttpError(
+    lastStatus,
+    `${provider.name} gagal (${lastStatus}): ${lastErrText.slice(0, 180)}`
+  );
 }
 
 async function executeJsonAiTask<T extends Record<string, unknown>>(params: {
