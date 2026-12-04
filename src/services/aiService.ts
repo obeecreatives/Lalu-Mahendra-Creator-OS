@@ -286,6 +286,38 @@ export async function requestPhotoPrompt(params: {
   });
 }
 
+export type BrollClipMotionEffect =
+  | 'zoom-in'
+  | 'zoom-out'
+  | 'pan-sweep'
+  | 'punch-zoom'
+  | 'clean-cut';
+
+export interface FootageFrameInput {
+  timestampSec: number;
+  timeLabel: string;
+  base64Jpeg: string;
+}
+
+export interface FootageRecommendation {
+  clipOrder: number;
+  startSec: number;
+  endSec: number;
+  timeRangeLabel: string;
+  scriptPlacement: string;
+  visualReasonId: string;
+  recommendedMotion: BrollClipMotionEffect;
+  recommendedSpeed: 1 | 1.25 | 1.5;
+  overlayTextId: string;
+  editorCueId: string;
+}
+
+export interface FootageAnalysisResult {
+  footageSummaryId: string;
+  editingPacingNoteId: string;
+  recommendations: FootageRecommendation[];
+}
+
 export async function requestBrollPrompt(params: {
   title: string;
   targetAccount: string;
@@ -300,6 +332,23 @@ export async function requestBrollPrompt(params: {
 }): Promise<BrollPromptResult> {
   return postAi<BrollPromptResult>({
     action: 'broll-prompt',
+    ...params,
+  });
+}
+
+export async function requestFootageAnalysis(params: {
+  title: string;
+  targetAccount: string;
+  pillar?: string;
+  durationSec: number;
+  hook3s?: string;
+  body30s?: string;
+  cta15s?: string;
+  contextNote?: string;
+  frames: FootageFrameInput[];
+}): Promise<FootageAnalysisResult> {
+  return postAi<FootageAnalysisResult>({
+    action: 'analyze-footage',
     ...params,
   });
 }

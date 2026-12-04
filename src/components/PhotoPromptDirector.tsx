@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Camera, Check, Copy, ExternalLink, Film, Sparkles, X } from 'lucide-react';
+import { Camera, Check, Copy, ExternalLink, Film, Scissors, Sparkles, X } from 'lucide-react';
 import {
   requestBrollPrompt,
   requestPhotoPrompt,
@@ -9,6 +9,7 @@ import {
   type PhotoPromptResult,
 } from '../services/aiService';
 import type { TargetAccount } from '../types/creator';
+import { FootageBrollDirector } from './FootageBrollDirector';
 
 const GEMINI_APP_URL = 'https://gemini.google.com/app';
 const GOOGLE_FLOW_URL = 'https://flow.google';
@@ -108,7 +109,7 @@ export function formatBrollPackForStorage(pack: BrollPromptResult): string {
 
 function mergeVisualBriefText(
   existingSaved: string,
-  section: 'photo' | 'broll',
+  section: 'photo' | 'broll' | 'footage',
   newBlock: string
 ): string {
   const cleanExisting = existingSaved.trim();
@@ -116,7 +117,18 @@ function mergeVisualBriefText(
   if (!cleanExisting) return cleanNew.slice(0, 3000);
 
   const brollMarker = '[B-ROLL VIDEO · GOOGLE FLOW';
+  const footageMarker = '[TIMECODE B-ROLL FOOTAGE';
   const photoMarker = '[FORMAT]';
+
+  if (section === 'footage') {
+    const existingFootageIdx = cleanExisting.indexOf(footageMarker);
+    const beforePart =
+      existingFootageIdx !== -1 ? cleanExisting.slice(0, existingFootageIdx).trim() : cleanExisting;
+    if (beforePart && beforePart.length + cleanNew.length + 2 <= 3000) {
+      return `${beforePart}\n\n${cleanNew}`.slice(0, 3000);
+    }
+    return cleanNew.slice(0, 3000);
+  }
 
   if (section === 'broll') {
     const existingBrollIdx = cleanExisting.indexOf(brollMarker);
@@ -144,7 +156,7 @@ function mergeVisualBriefText(
 
 export interface PhotoPromptDirectorProps {
   mode?: 'embedded' | 'modal';
-  initialDirectorTab?: 'photo' | 'broll';
+  initialDirectorTab?: 'photo' | 'broll' | 'footage';
   initialTitle?: string;
   initialTargetAccount?: TargetAccount;
   initialPillarLabel?: string;
@@ -184,7 +196,7 @@ export function PhotoPromptDirector({
   onSaveAsContentCard,
   onClose,
 }: PhotoPromptDirectorProps) {
-  const [directorTab, setDirectorTab] = useState<'photo' | 'broll'>(initialDirectorTab);
+  const [directorTab, setDirectorTab] = useState<'photo' | 'broll' | 'footage'>(initialDirectorTab);
   const [titleInput, setTitleInput] = useState(initialTitle);
   const [visualFormat, setVisualFormat] = useState<PhotoPromptFormat>(initialVisualFormat);
   const [aestheticPreset, setAestheticPreset] = useState<string>(AESTHETIC_PRESETS[0]);
@@ -416,9 +428,9 @@ export function PhotoPromptDirector({
         )}
       </div>
 
-      {/* Mode Switcher: Foto & Poster vs B-Roll Video */}
+      {/* Mode Switcher: Foto & Poster vs B-Roll Generator vs Olah Footage Asli */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-200 pb-3">
-        <div className="inline-flex bg-[#F4F0E8] p-1 border border-stone-200 gap-1">
+        <div className="inline-flex flex-wrap bg-[#F4F0E8] p-1 border border-stone-200 gap-1">
           <button
             type="button"
             onClick={() => {
@@ -432,7 +444,7 @@ export function PhotoPromptDirector({
             }`}
           >
             <Camera className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Foto &amp; Poster (Gemini / Flow)</span>
+            <span>Foto &amp; Poster</span>
           </button>
           <button
             type="button"
@@ -447,7 +459,22 @@ export function PhotoPromptDirector({
             }`}
           >
             <Film className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>B-Roll Video (Google Flow)</span>
+            <span>B-Roll Generator (Flow)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setDirectorTab('footage');
+              setError(null);
+            }}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              directorTab === 'footage'
+                ? 'bg-[#1E3A8A] text-white'
+                : 'text-stone-700 hover:text-stone-900'
+            }`}
+          >
+            <Scissors className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Olah Footage Asli</span>
           </button>
         </div>
 
@@ -726,6 +753,7 @@ export function PhotoPromptDirector({
       )}
 
       {!loading &&
+        directorTab !== 'footage' &&
         ((directorTab === 'photo' && !result) || (directorTab === 'broll' && !brollResult)) &&
         !savedPrompt && (
           <div className="p-3.5 bg-[#FBF9F5] border border-stone-200 text-xs text-stone-600 leading-relaxed">
@@ -744,6 +772,39 @@ export function PhotoPromptDirector({
             )}
           </div>
         )}
+
+      {/* TAB 3: OLAH FOOTAGE ASLI (AI ANALYZER + BROWSER AUTO-CLIPPER) */}
+      {directorTab === 'footage' && (
+        <FootageBrollDirector
+          title={effectiveTitle}
+          targetAccount={initialTargetAccount}
+          pillarLabel={initialPillarLabel}
+          hook3s={initialHook3s}
+          body30s={initialBody30s}
+          cta15s={initialCta15s}
+          contextNote={effectiveContext}
+          onApplyTimecodesToCard={
+            onApplyToCard
+              ? (formattedBrief) =>
+                  onApplyToCard(mergeVisualBriefText(savedPrompt, 'footage', formattedBrief))
+              : undefined
+          }
+          onSaveAsNewCard={
+            onSaveAsContentCard
+              ? async ({ title: cTitle, aspectRatio: ar, formattedBrief, firstOverlayText, summary }) => {
+                  await onSaveAsContentCard({
+                    title: cTitle,
+                    visualFormat: ar === '16:9' ? 'broll-16x9' : 'broll-9x16',
+                    formattedPrompt: formattedBrief,
+                    posterHeadlineId: firstOverlayText,
+                    contextNote: summary,
+                    referenceWork: initialReferenceWork || undefined,
+                  });
+                }
+              : undefined
+          }
+        />
+      )}
 
       {/* PHOTO RESULT */}
       {directorTab === 'photo' && result && (

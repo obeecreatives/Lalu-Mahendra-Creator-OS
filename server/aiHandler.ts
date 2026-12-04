@@ -100,6 +100,32 @@ export interface AiBrollPromptInput {
   referenceWork?: string;
 }
 
+export type BrollClipMotionEffect =
+  | 'zoom-in'
+  | 'zoom-out'
+  | 'pan-sweep'
+  | 'punch-zoom'
+  | 'clean-cut';
+
+export interface FootageFrameInput {
+  timestampSec: number;
+  timeLabel: string;
+  base64Jpeg: string;
+}
+
+export interface AiAnalyzeFootageInput {
+  action: 'analyze-footage';
+  title: string;
+  targetAccount: string;
+  pillar?: string;
+  durationSec: number;
+  hook3s?: string;
+  body30s?: string;
+  cta15s?: string;
+  contextNote?: string;
+  frames: FootageFrameInput[];
+}
+
 export type AiRequestPayload =
   | AiReframeInput
   | AiScriptInput
@@ -108,7 +134,8 @@ export type AiRequestPayload =
   | AiRehookInput
   | AiBenchmarkInput
   | AiPhotoPromptInput
-  | AiBrollPromptInput;
+  | AiBrollPromptInput
+  | AiAnalyzeFootageInput;
 
 export class AiHttpError extends Error {
   statusCode: number;
@@ -2044,6 +2071,197 @@ ATURAN OUTPUT WAJIB:
 }`,
       },
     }).then((res) => buildNormalizedBroll(res as Record<string, unknown>));
+  }
+
+  if (payload.action === 'analyze-footage') {
+    const rawFrames = Array.isArray(payload.frames) ? payload.frames.slice(0, 12) : [];
+    const validFrames = rawFrames.filter(
+      (f) =>
+        f &&
+        typeof f.base64Jpeg === 'string' &&
+        f.base64Jpeg.length > 100 &&
+        f.base64Jpeg.length <= 280_000
+    );
+
+    if (validFrames.length === 0) {
+      throw new AiHttpError(
+        400,
+        'Frame cuplikan video tidak terbaca. Pastikan format video didukung browser lalu coba lagi.'
+      );
+    }
+
+    const durationSec = Math.max(2, Math.min(3600, Number(payload.durationSec) || 15));
+    const title = (payload.title || '').trim();
+    const scriptContext = [
+      payload.hook3s ? `Hook (0-3 dtk): ${payload.hook3s.trim()}` : '',
+      payload.body30s ? `Isi (3-35 dtk): ${payload.body30s.trim()}` : '',
+      payload.cta15s ? `CTA (15 dtk akhir): ${payload.cta15s.trim()}` : '',
+      payload.contextNote ? `Catatan Tambahan: ${payload.contextNote.trim()}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const formatTime = (sec: number) => {
+      const clamped = Math.max(0, Math.round(sec));
+      const m = Math.floor(clamped / 60);
+      const s = clamped % 60;
+      return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    };
+
+    const parts: Array<
+      { text: string } | { inlineData: { mimeType: string; data: string } }
+    > = [];
+
+    validFrames.forEach((f) => {
+      parts.push({ text: `Cuplikan Frame @ ${f.timeLabel} (detik ke-${f.timestampSec.toFixed(1)}):` });
+      parts.push({
+        inlineData: {
+          mimeType: 'image/jpeg',
+          data: f.base64Jpeg,
+        },
+      });
+    });
+
+    const userPrompt = `Anda adalah Video Editor & Creative Director untuk Lalu Mahendra (@lalumahendra), obeecreatives (@obeecreatives), dan @obeephotography.
+Perhatikan cuplikan frame berurutan di atas dari footage rekaman asli berdurasi total ${durationSec.toFixed(1)} detik.
+
+Konteks Konten Target:
+Judul: ${title || 'Konten Reels Studio / Otoritas'}
+Akun Target: ${payload.targetAccount || '@lalumahendra'}
+Pilar: ${payload.pillar || 'Applied Technical Craft'}
+${scriptContext ? `Naskah / Brief 3-30-15:\n${scriptContext}` : ''}
+
+TUGAS ANDA:
+Pilih 3 sampai 5 segmen detik paling kuat dari footage tersebut untuk dipotong menjadi B-Roll dinamis yang menaikkan retensi penonton (3s Hold Rate & Watch Time).
+Aturan ketat:
+1. "startSec" dan "endSec" WAJIB berada di dalam rentang 0 sampai ${durationSec.toFixed(1)} detik, dengan durasi tiap segmen antara 2 sampai 8 detik (startSec < endSec).
+2. "visualReasonId": jelaskan secara spesifik objek/gerakan apa yang terlihat pada frame tersebut dan kenapa layak dipakai untuk bagian naskah tersebut.
+3. "scriptPlacement": sebutkan cocok dipasang di bagian mana (mis. "Hook 0-3 dtk", "Isi · Bukti Visual", atau "Penutup / CTA").
+4. "recommendedMotion": pilih tepat satu dari: "zoom-in", "zoom-out", "pan-sweep", "punch-zoom", atau "clean-cut".
+5. "recommendedSpeed": pilih angka kecepatan: 1, 1.25, atau 1.5.
+6. "overlayTextId": teks layar super singkat (2-5 kata bahasa Indonesia) yang membantu retensi saat klip ini tampil.
+7. "editorCueId": instruksi singkat untuk transisi atau SFX saat klip masuk.`;
+
+    parts.push({ text: userPrompt });
+
+    const allowedMotions = new Set<BrollClipMotionEffect>([
+      'zoom-in',
+      'zoom-out',
+      'pan-sweep',
+      'punch-zoom',
+      'clean-cut',
+    ]);
+
+    const normalizeFootageAnalysis = (raw: Record<string, unknown>) => {
+      const rawRecs = Array.isArray(raw.recommendations) ? raw.recommendations : [];
+      const recommendations = rawRecs
+        .slice(0, 5)
+        .map((r, idx) => {
+          const item = (r && typeof r === 'object' ? r : {}) as Record<string, unknown>;
+          let startSec = Number(item.startSec);
+          let endSec = Number(item.endSec);
+          if (!Number.isFinite(startSec) || startSec < 0) startSec = 0;
+          if (startSec >= durationSec - 1) startSec = Math.max(0, durationSec - 3);
+          if (!Number.isFinite(endSec) || endSec <= startSec) {
+            endSec = Math.min(durationSec, startSec + Math.min(4, Math.max(1.5, durationSec * 0.35)));
+          }
+          endSec = Math.min(durationSec, Math.max(startSec + 1, endSec));
+
+          const rawMotion = String(item.recommendedMotion || 'zoom-in') as BrollClipMotionEffect;
+          const recommendedMotion: BrollClipMotionEffect = allowedMotions.has(rawMotion)
+            ? rawMotion
+            : 'zoom-in';
+
+          const rawSpeed = Number(item.recommendedSpeed);
+          const recommendedSpeed: 1 | 1.25 | 1.5 =
+            rawSpeed >= 1.4 ? 1.5 : rawSpeed >= 1.15 ? 1.25 : 1;
+
+          const startRounded = Math.round(startSec * 10) / 10;
+          const endRounded = Math.round(endSec * 10) / 10;
+
+          return {
+            clipOrder: Number(item.clipOrder) || idx + 1,
+            startSec: startRounded,
+            endSec: endRounded,
+            timeRangeLabel: `${formatTime(startRounded)} - ${formatTime(endRounded)}`,
+            scriptPlacement: String(item.scriptPlacement || 'Isi · B-Roll Dinamis').trim().slice(0, 70),
+            visualReasonId: String(item.visualReasonId || '').trim().slice(0, 260),
+            recommendedMotion,
+            recommendedSpeed,
+            overlayTextId: String(item.overlayTextId || '').trim().slice(0, 80),
+            editorCueId: String(item.editorCueId || '').trim().slice(0, 140),
+          };
+        })
+        .filter((r) => r.endSec > r.startSec);
+
+      return {
+        footageSummaryId: String(raw.footageSummaryId || '').trim(),
+        editingPacingNoteId: String(raw.editingPacingNoteId || '').trim(),
+        recommendations,
+      };
+    };
+
+    return executeJsonAiTask({
+      budgetMs: 9200,
+      buildGeminiParams: (model, thinkingLevel) => ({
+        model,
+        contents: { parts },
+        config: {
+          systemInstruction: CREATOR_PERSONA,
+          thinkingConfig: { thinkingLevel },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              footageSummaryId: {
+                type: Type.STRING,
+                description: 'Ringkasan 1-2 kalimat isi visual footage dan kualitas pencahayaannya.',
+              },
+              editingPacingNoteId: {
+                type: Type.STRING,
+                description: 'Saran ritme cut dan cara menumpuk B-roll di atas A-roll.',
+              },
+              recommendations: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    clipOrder: { type: Type.INTEGER },
+                    startSec: { type: Type.NUMBER },
+                    endSec: { type: Type.NUMBER },
+                    scriptPlacement: { type: Type.STRING },
+                    visualReasonId: { type: Type.STRING },
+                    recommendedMotion: {
+                      type: Type.STRING,
+                      description: 'Salah satu: zoom-in, zoom-out, pan-sweep, punch-zoom, clean-cut.',
+                    },
+                    recommendedSpeed: {
+                      type: Type.NUMBER,
+                      description: 'Salah satu: 1, 1.25, atau 1.5.',
+                    },
+                    overlayTextId: { type: Type.STRING },
+                    editorCueId: { type: Type.STRING },
+                  },
+                  required: [
+                    'clipOrder',
+                    'startSec',
+                    'endSec',
+                    'scriptPlacement',
+                    'visualReasonId',
+                    'recommendedMotion',
+                    'recommendedSpeed',
+                    'overlayTextId',
+                    'editorCueId',
+                  ],
+                },
+              },
+            },
+            required: ['footageSummaryId', 'editingPacingNoteId', 'recommendations'],
+          },
+        },
+      }),
+      parseGeminiText: (rawText) => normalizeFootageAnalysis(extractJsonObject(rawText)),
+    }).then((res) => normalizeFootageAnalysis(res as Record<string, unknown>));
   }
 
   throw new AiHttpError(400, 'Aksi AI tidak dikenali.');
