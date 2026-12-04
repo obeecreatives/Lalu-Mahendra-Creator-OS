@@ -62,9 +62,9 @@ export const VERIFIED_PROFILE_FACTS = [
       'Aktif sebagai Mentor di Millenial Job Center (MJC) / EJSC di bawah Bakorwil III Malang (Pemprov Jawa Timur), serta narasumber pelatihan kewirausahaan dan konten kreatif bersama Kemenkop UKM (termasuk program Entrepreneur Hub di kampus seperti ITSK RS dr. Soepraoen).',
   },
   {
-    label: 'Rekam Jejak Pendampingan & Multi-Craft',
+    label: 'Kepemimpinan Operasional, Pengajar & Multi-Craft',
     detail:
-      'Terlibat langsung membina UMKM dan Kelompok Tani Hutan (KTH) dalam rebranding serta pengemasan komersial, melatih manajemen tim kreatif, sekaligus memiliki kepekaan teknis audio/musik digital yang memperkuat kualitas sound design konten video.',
+      'Berpengalaman sebagai pemilik bisnis & Manajer Operasional Korporasi, mendampingi UMKM/KTH dalam rebranding komersial, melatih manajemen tim kreatif & kepemimpinan praktis (leader taktis vs. strategis), sekaligus memiliki kepekaan teknis audio/musik digital untuk kualitas sound design.',
   },
 ];
 
@@ -246,11 +246,11 @@ export const CONTENT_PILLARS = [
   },
   {
     id: 'pilar-2',
-    name: 'Pilar 2 · Realitas Agensi & Opini Kontrarian',
+    name: 'Pilar 2 · Realitas Agensi, Kepemimpinan & Opini Kontrarian',
     share: '20%',
     role: 'Mesin Komentar & Otoritas Bisnis',
     description:
-      'Sudut pandang jujur seorang Founder & Mentor mengenai mitos industri kreatif: manajemen klien, struktur harga jasa, mentalitas talenta kreatif, dan peran strategi di atas estetika.',
+      'Sudut pandang jujur Founder, Manajer Operasional & Mentor mengenai realitas industri dan kepemimpinan tim: leader taktis vs. strategis, dilema karakter vs. skill karyawan, struktur harga jasa, serta strategi di atas estetika.',
   },
   {
     id: 'pilar-3',
@@ -324,6 +324,24 @@ export const IDEA_BANK: IdeaItem[] = [
     hook: 'Logo Rp100 ribu vs Rp30 juta: apa sebenarnya yang dibeli klien besar saat menyewa agensi kreatif?',
     visualDirection: 'Breakdown lapisan nilai: riset pasar, sistem identitas, panduan aplikasi kemasan, hingga konsistensi jangka panjang.',
     trigger: 'Edukasi Harga Jasa & Penyaring Klien Berkualitas',
+  },
+  {
+    id: '2-4',
+    pillarId: 'pilar-2',
+    pillarName: 'Realitas Agensi & Opini',
+    format: 'Reels 40 dtk + Carousel',
+    hook: 'Kamu merasa kerja paling keras dari pagi sampai malam, tapi timmu tetap jalan di tempat? Mungkin kamu masih terjebak jadi leader taktis, bukan strategis.',
+    visualDirection: 'Kontras visual leader sibuk memadamkan api harian vs leader strategis membangun SOP brief & ritme mingguan.',
+    trigger: 'DM Shares Antar Pemilik Bisnis, UMKM & Manajer Korporasi',
+  },
+  {
+    id: '2-5',
+    pillarId: 'pilar-2',
+    pillarName: 'Realitas Agensi & Opini',
+    format: 'Reels 40 dtk',
+    hook: 'Bagian paling melelahkan dari membangun tim itu bukan mengajari skill teknisnya—tapi berhadapan dengan karakter, ego, dan rasa memiliki.',
+    visualDirection: 'Talking head di meja kerja studio obeecreatives diselingi B-roll diskusi proyek, membedah uji karakter vs pelatihan skill.',
+    trigger: 'Diskusi Komentar Tinggi & Otoritas Leader Praktisi',
   },
   {
     id: '3-1',
@@ -432,6 +450,15 @@ export const IDEA_BANK: IdeaItem[] = [
     hook: 'Di balik layar proyek rebranding [Nama Brand]: bagaimana tim foto, kemasan, dan web kami menyatukan identitas dalam 14 hari.',
     visualDirection: 'Montase cepat dari sketsa, cetak proof kemasan, sesi foto, hingga tampilan live website.',
     trigger: 'Konversi Langsung ke Profil & Layanan obeecreatives',
+  },
+  {
+    id: '4-4',
+    pillarId: 'pilar-4',
+    pillarName: 'Live Mentoring & Studio',
+    format: 'Reels Collab (@obeecreatives)',
+    hook: 'Tim yang sehat tidak butuh pidato motivasi setiap hari Senin—mereka butuh kejelasan target, feedback jujur, dan batas tanggung jawab yang rapi.',
+    visualDirection: 'Cuplikan nyata briefing & evaluasi mingguan tim studio obeecreatives dengan 3 poin clarity, feedback karya, dan check-in.',
+    trigger: 'Saves Tinggi & Bukti Kepemimpinan Operasional Nyata',
   },
 ];
 

@@ -267,7 +267,7 @@ export default function App() {
       return;
     }
 
-    const syncKey = `lm_batch10_synced_v1_${workspaceOwnerId}`;
+    const syncKey = `lm_batch10_synced_v2_${workspaceOwnerId}`;
     if (localStorage.getItem(syncKey) === '1') return;
     if (batchSyncAttemptedRef.current === workspaceOwnerId) return;
 
@@ -888,7 +888,7 @@ export default function App() {
                   onImportBlueprintBatch={async () => {
                     if (!user || !workspaceOwnerId) return;
                     await importBlueprintBatch10(workspaceOwnerId, sharedEmails, actorLabel, items);
-                    localStorage.setItem(`lm_batch10_synced_v1_${workspaceOwnerId}`, '1');
+                    localStorage.setItem(`lm_batch10_synced_v2_${workspaceOwnerId}`, '1');
                   }}
                   onOpenItem={openEditDrawer}
                   onQuickCreateFromAngle={handleQuickCreateAndOpen}

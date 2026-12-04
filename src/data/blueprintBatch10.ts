@@ -440,4 +440,134 @@ export const BLUEPRINT_BATCH_10: ContentItemSeed[] = [
     inboundLeads: 0,
     creatorMinutes: 30,
   },
+
+  // =========================================================================
+  // PRACTITIONER LEADERSHIP & TEAM MANAGEMENT (PILAR 2 & PILAR 4)
+  // =========================================================================
+  {
+    title: 'Leader Taktis vs Leader Strategis: Kenapa Owner Sibuk Seharian Tapi Timnya Jalan di Tempat',
+    pillar: 'pilar-2',
+    targetAccount: '@lalumahendra',
+    format: 'Reels',
+    stage: 'script',
+    researchSource:
+      'Pengalaman Operasional Korporasi, Founder obeecreatives & Mentoring Pemilik Usaha',
+    audienceTier: 'lapis-2',
+    viralTrigger: 'DM Shares',
+    researchInsight:
+      'Pemilik UMKM dan manajer baru sering bangga bekerja paling lama di kantor, padahal itu tanda masih terjebak sebagai leader taktis yang menjadi bottleneck setiap keputusan tim. Membongkar beda peran taktis vs strategis langsung memicu DM Shares antar pemilik usaha dan manajer.',
+    hook3s:
+      'Kamu merasa kerja paling keras dari pagi sampai malam, tapi bisnis dan tim kreatifmu tetap jalan di tempat? Mungkin kamu masih terjebak jadi leader taktis, bukan strategis.',
+    body30s:
+      '[0–3 dtk] Tatap lensa langsung di ruang studio/kantor dengan B-roll tumpukan revisi dan pesan masuk beruntun.\n[3–16 dtk] Bedah kontras nyata di operasional korporasi & obeecreatives: Leader Taktis sibuk memadamkan api harian, mengecek ulang detail kecil, dan mengambil alih kerjaan tim supaya cepat beres. Leader Strategis membangun kejelasan brief, standar kualitas, dan ritme evaluasi mingguan supaya tim bisa mengambil keputusan tanpa menunggu disuapi.\n[16–27 dtk] Aturan praktis untuk naik kelas: kalau masalah operasional yang sama muncul dua kali, berhenti menyelesaikannya sebagai operator—ubah langsung menjadi SOP tim.',
+    cta15s:
+      'Kirim video ini ke partner bisnis atau kepala divisimu yang masih sering lembur membereskan kerjaan tim—tulis di komentar bagian mana yang paling berat kamu delegasikan.',
+    carouselOutline:
+      'Slide 1: Kerja Paling Keras Tapi Bisnis Stagnan? | Slide 2: Ciri Leader Taktis (Bottleneck Harian) | Slide 3: Ciri Leader Strategis (Arsitek Sistem) | Slide 4: Aturan "Muncul 2x = Jadi SOP" | Slide 5: Checklist Transisi Leader',
+    seoCaption:
+      'Dari mengelola operasional korporasi hingga memimpin tim lintas divisi di obeecreatives, jebakan terbesar pemilik usaha adalah mengira kesibukan harian sama dengan kepemimpinan. Ini batas tegas antara leader taktis dan leader strategis.',
+    hashtags: '#leadershipbisnis #manajementim #obeecreatives #operasionalbisnis #lalumahendra',
+    driveAssetUrl: '',
+    scheduledDate: '',
+    publishedUrl: '',
+    igPublishStatus: 'manual',
+    tiktokPublishStatus: 'manual',
+    sourcePortfolioRef: '',
+    views: 0,
+    reach: 0,
+    nonFollowerPct: 0,
+    holdRate3s: 0,
+    avgWatchPct: 0,
+    shares: 0,
+    saves: 0,
+    comments: 0,
+    profileVisits: 0,
+    newFollows: 0,
+    inboundLeads: 0,
+    creatorMinutes: 30,
+  },
+  {
+    title: 'Bagian Paling Melelahkan Jadi Leader: Mengasah Skill Tim vs Menghadapi Karakter Karyawan',
+    pillar: 'pilar-2',
+    targetAccount: '@lalumahendra',
+    format: 'Reels',
+    stage: 'research',
+    researchSource:
+      'Rekam Jejak Manajer Operasional Korporasi, obeecreatives & Pembinaan Talenta MJC',
+    audienceTier: 'lapis-2',
+    viralTrigger: 'Discussion',
+    researchInsight:
+      'Sebagian besar konten HR hanya memberi kutipan motivasi manis. Mengakui secara jujur bahwa bagian terberat dari memimpin adalah mengelola karakter dan ownership—bukan melatih skill software—membangun kredibilitas kuat di mata pemilik bisnis dan pengambil keputusan korporat.',
+    hook3s:
+      'Bagian paling melelahkan dari membangun tim itu bukan mengajari skill teknisnya—tapi berhadapan dengan karakter, ego, dan rasa memiliki.',
+    body30s:
+      '[0–3 dtk] Framing medium-close di meja kerja dengan B-roll sesi diskusi tim di obeecreatives.\n[3–17 dtk] Fakta di lapangan: skill kamera, desain, editing, atau software bisa diajarkan lewat modul terstruktur dalam hitungan minggu selama orangnya mau berlatih. Yang menguras energi leader adalah karakter—kejujuran saat membuat salah, komunikasi saat deadline macet, dan tanggung jawab ketika tidak ada atasan yang mengawasi.\n[17–28 dtk] Prinsip praktis di tim kami: latih skill secepat mungkin lewat SOP, tetapi saring karakter sejak hari pertama lewat uji tanggung jawab kecil sebelum memberi kepercayaan proyek besar.',
+    cta15s:
+      'Buat sesama pemilik usaha atau leader tim, lebih menguras tenaga melatih skill atau menghadapi karakter di tempatmu sekarang? Tulis pengalamanmu di komentar.',
+    carouselOutline:
+      'Slide 1: Yang Melelahkan dari Jadi Leader | Slide 2: Skill Bisa Diajarkan dalam Hitungan Minggu | Slide 3: 3 Ujian Karakter (Kejujuran, Komunikasi Krisis, Ownership) | Slide 4: Cara Menyaring Karakter Sebelum Proyek Besar | Slide 5: CTA Diskusi @lalumahendra',
+    seoCaption:
+      'Di korporasi, studio obeecreatives, maupun kelas mentoring, pola masalah tim hampir selalu bukan soal kurang pintar memakai tools—melainkan ketahanan karakter saat menghadapi tekanan dan tanggung jawab.',
+    hashtags: '#manajementim #rekrutmentim #obeecreatives #leadershipindonesia #lalumahendra',
+    driveAssetUrl: '',
+    scheduledDate: '',
+    publishedUrl: '',
+    igPublishStatus: 'manual',
+    tiktokPublishStatus: 'manual',
+    sourcePortfolioRef: '',
+    views: 0,
+    reach: 0,
+    nonFollowerPct: 0,
+    holdRate3s: 0,
+    avgWatchPct: 0,
+    shares: 0,
+    saves: 0,
+    comments: 0,
+    profileVisits: 0,
+    newFollows: 0,
+    inboundLeads: 0,
+    creatorMinutes: 25,
+  },
+  {
+    title: 'Cara Membangun Tim Kreatif yang Jalan Tanpa Harus Dimotivasi Tiap Senin: 3 Ritme Studio',
+    pillar: 'pilar-4',
+    targetAccount: 'Collab @lalumahendra x @obeecreatives',
+    format: 'Collab Reels',
+    stage: 'research',
+    researchSource:
+      'Sistem Briefing & Evaluasi Mingguan Tim Studio obeecreatives',
+    audienceTier: 'lapis-3',
+    viralTrigger: 'Saves',
+    researchInsight:
+      'Mengubah peran "motivator tim" dari pidato emosional menjadi arsitek kejelasan kerja. Cocok masuk Pilar 4 karena menunjukkan praktik langsung mengarahkan tim di studio sekaligus memposisikan Anda sebagai praktisi manajemen tim bagi korporat dan kampus.',
+    hook3s:
+      'Tim yang sehat tidak butuh pidato motivasi setiap hari Senin—mereka butuh kejelasan target, feedback jujur, dan batas tanggung jawab yang rapi.',
+    body30s:
+      '[0–3 dtk] B-roll nyata suasana briefing singkat di studio obeecreatives bersama tim.\n[3–18 dtk] Terapkan 3 ritme ini daripada sekadar menyemangati: (1) Clarity Over Hype—pastikan setiap orang tahu definisi "beres" menurut klien sebelum mulai kerja. (2) Kritik Eksekusi, Bukan Pribadi—bedah layout, deadline, dan angka tanpa menyerang harga diri tim. (3) Check-In Mingguan Berbasis Progres—masalah kecil dibereskan setiap pekan sebelum meledak di akhir bulan.\n[18–28 dtk] Hasilnya: motivasi tim tumbuh dari rasa percaya diri bahwa kerja mereka terukur dan dihargai.',
+    cta15s:
+      'Simpan kerangka briefing ini buat rapat tim minggu depan, atau follow untuk melihat praktik manajemen operasional nyata di @obeecreatives.',
+    carouselOutline:
+      'Slide 1: Kenapa Motivasi Saja Cepat Luntur | Slide 2: Clarity Over Hype (Definisi Beres) | Slide 3: Memisahkan Kritik Karya vs Pribadi | Slide 4: Ritme Evaluasi Mingguan 20 Menit | Slide 5: CTA Kolaborasi & Training @lalumahendra',
+    seoCaption:
+      'Motivasi jangka panjang di dalam tim tidak lahir dari kata-kata manis di awal pekan, melainkan dari kejelasan standar kerja, komunikasi jujur, dan sistem evaluasi yang adil.',
+    hashtags: '#timkreatif #manajemenstudio #obeecreatives #kepemimpinan #lalumahendra',
+    driveAssetUrl: '',
+    scheduledDate: '',
+    publishedUrl: '',
+    igPublishStatus: 'manual',
+    tiktokPublishStatus: 'manual',
+    sourcePortfolioRef: '',
+    views: 0,
+    reach: 0,
+    nonFollowerPct: 0,
+    holdRate3s: 0,
+    avgWatchPct: 0,
+    shares: 0,
+    saves: 0,
+    comments: 0,
+    profileVisits: 0,
+    newFollows: 0,
+    inboundLeads: 0,
+    creatorMinutes: 25,
+  },
 ];
