@@ -233,6 +233,32 @@ export interface PhotoPromptResult {
   geminiFlowGuideId: string[];
 }
 
+export type BrollMotionStyle =
+  | 'dynamic-reels-cut'
+  | 'product-macro-motion'
+  | 'studio-bts-documentary'
+  | 'founder-authority-cut';
+
+export interface BrollClipPrompt {
+  sceneOrder: number;
+  segmentTiming: string;
+  durationSec: string;
+  flowMode: string;
+  cameraMotion: string;
+  shotGoalId: string;
+  veoPromptEn: string;
+  overlayTextId: string;
+  sfxCueId: string;
+}
+
+export interface BrollPromptResult {
+  aspectRatio: '9:16' | '16:9';
+  motionStyleLabel: string;
+  strategyNoteId: string;
+  clips: BrollClipPrompt[];
+  assemblyGuideId: string[];
+}
+
 export async function requestCredibleBenchmarks(params: {
   topic: string;
   pillar: string;
@@ -256,6 +282,24 @@ export async function requestPhotoPrompt(params: {
 }): Promise<PhotoPromptResult> {
   return postAi<PhotoPromptResult>({
     action: 'photo-prompt',
+    ...params,
+  });
+}
+
+export async function requestBrollPrompt(params: {
+  title: string;
+  targetAccount: string;
+  pillar?: string;
+  motionStyle?: BrollMotionStyle;
+  aspectRatio?: '9:16' | '16:9';
+  hook3s?: string;
+  body30s?: string;
+  cta15s?: string;
+  contextNote?: string;
+  referenceWork?: string;
+}): Promise<BrollPromptResult> {
+  return postAi<BrollPromptResult>({
+    action: 'broll-prompt',
     ...params,
   });
 }

@@ -69,6 +69,12 @@ export interface AiBenchmarkInput {
 
 export type PhotoPromptFormat = 'carousel-4x5' | 'reels-9x16' | 'product-studio';
 
+export type BrollMotionStyle =
+  | 'dynamic-reels-cut'
+  | 'product-macro-motion'
+  | 'studio-bts-documentary'
+  | 'founder-authority-cut';
+
 export interface AiPhotoPromptInput {
   action: 'photo-prompt';
   title: string;
@@ -80,6 +86,20 @@ export interface AiPhotoPromptInput {
   referenceWork?: string;
 }
 
+export interface AiBrollPromptInput {
+  action: 'broll-prompt';
+  title: string;
+  targetAccount: string;
+  pillar?: string;
+  motionStyle?: BrollMotionStyle;
+  aspectRatio?: '9:16' | '16:9';
+  hook3s?: string;
+  body30s?: string;
+  cta15s?: string;
+  contextNote?: string;
+  referenceWork?: string;
+}
+
 export type AiRequestPayload =
   | AiReframeInput
   | AiScriptInput
@@ -87,7 +107,8 @@ export type AiRequestPayload =
   | AiIngestUrlInput
   | AiRehookInput
   | AiBenchmarkInput
-  | AiPhotoPromptInput;
+  | AiPhotoPromptInput
+  | AiBrollPromptInput;
 
 export class AiHttpError extends Error {
   statusCode: number;
@@ -1822,6 +1843,207 @@ ATURAN OUTPUT WAJIB:
 }`,
       },
     }).then((res) => buildNormalizedPhotoPrompt(res as Record<string, unknown>));
+  }
+
+  if (payload.action === 'broll-prompt') {
+    const title = (payload.title || '').trim();
+    const combinedScript = [
+      payload.hook3s ? `Hook (0-3 dtk): ${payload.hook3s.trim()}` : '',
+      payload.body30s ? `Isi (3-35 dtk): ${payload.body30s.trim()}` : '',
+      payload.cta15s ? `CTA (15 dtk akhir): ${payload.cta15s.trim()}` : '',
+      payload.contextNote ? `Catatan Visual: ${payload.contextNote.trim()}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    if (!title && !combinedScript) {
+      throw new AiHttpError(
+        400,
+        'Isi Judul Konten atau naskah 3-30-15 terlebih dahulu sebelum meracik shotlist B-Roll.'
+      );
+    }
+
+    const ratio: '9:16' | '16:9' = payload.aspectRatio === '16:9' ? '16:9' : '9:16';
+    const motionGuideMap: Record<BrollMotionStyle, string> = {
+      'dynamic-reels-cut':
+        'High-retention Reels/TikTok pacing: fast whip-pans, crisp push-in dolly shots, tactile before-after reveals, and punchy contrast lighting.',
+      'product-macro-motion':
+        'Commercial product macro cinematography ideal for Google Flow Image-to-Video or Text-to-Video: slow 45-degree orbital glides, rack focus across textures, rim-lit silhouettes, and subtle condensation/dust-mote realism.',
+      'studio-bts-documentary':
+        'Authentic creative agency behind-the-scenes documentary style: handheld shoulder movement, creative director inspecting prints/lighting gear, and candid studio team collaboration.',
+      'founder-authority-cut':
+        'Executive & practitioner leadership atmosphere: clean architectural framing, boardroom/workspace storytelling, strategic whiteboard/briefing shots, and poised shallow-depth-of-field motion.',
+    };
+    const selectedMotionStyle: BrollMotionStyle =
+      payload.motionStyle && payload.motionStyle in motionGuideMap
+        ? payload.motionStyle
+        : 'dynamic-reels-cut';
+
+    const userPrompt = `Anda adalah Video Director & Google Flow (Veo) B-Roll Prompt Engineer untuk Lalu Mahendra (@lalumahendra), obeecreatives (@obeecreatives), dan @obeephotography.
+Pecah konsep/skrip berikut menjadi 4 klip B-Roll video pendek dinamis (masing-masing 5–8 detik) yang OPTIMAL untuk langsung ditempel dan di-render di Google Flow (paket Google AI Pro), lalu ditumpuk di atas audio A-roll di CapCut/Premiere:
+
+Judul Konten: ${title || 'Konten Studio & Otoritas Kreatif'}
+Akun Target: ${payload.targetAccount || '@lalumahendra'}
+Pilar Konten: ${payload.pillar || 'Applied Technical Craft / Brand Authority'}
+Rasio Video Target: ${ratio} (${ratio === '9:16' ? 'Vertikal Reels/TikTok' : 'Landscape YouTube/Presentasi'})
+Gaya Gerak & Pacing: ${motionGuideMap[selectedMotionStyle]}
+${payload.referenceWork ? `Referensi Karya / Foto Studio (bisa dipakai untuk Image-to-Video di Google Flow): ${payload.referenceWork}` : ''}
+
+Materi / Naskah 3-30-15:
+${combinedScript || title}
+
+ATURAN OUTPUT WAJIB:
+1. Buat tepat 4 objek dalam array "clips" sesuai alur detik video (Hook 0-3 dtk, Masalah/Kontras 4-14 dtk, Bukti Eksekusi 15-28 dtk, Prinsip/CTA 29-45 dtk).
+2. "veoPromptEn" WAJIB berbahasa Inggris sinematografi yang sangat presisi untuk Google Flow / Veo: sebutkan subjek nyata, aksi gerakan spesifik (tidak statis), pergerakan kamera (push-in dolly, orbital macro pan, handheld tracking, whip-tilt), lensa/focal length (35mm, 50mm, 85mm macro), pencahayaan studio/natural, tekstur fisik realistis (zero CGI plastic), serta akhiri dengan "${ratio} vertical/landscape framing, smooth natural physics, no baked-in text, no watermark".
+3. "flowMode": pilih salah satu yang paling cocok untuk tiap klip ("Text-to-Video", "Image-to-Video (Unggah Foto Produk/BTS)", atau "Frames-to-Video").
+4. "shotGoalId", "overlayTextId" (teks layar singkat 2-5 kata untuk CapCut/Premiere), dan "sfxCueId" WAJIB berbahasa Indonesia yang praktis bagi editor.
+5. "assemblyGuideId": 3 poin panduan singkat berbahasa Indonesia cara mengeksekusi prompt di Google Flow (flow.google) lalu menyatukannya dengan A-roll di CapCut/Premiere.`;
+
+    const buildNormalizedBroll = (raw: Record<string, unknown>) => {
+      const rawClips = Array.isArray(raw.clips) ? raw.clips : [];
+      const clips = rawClips
+        .slice(0, 5)
+        .map((c, idx) => {
+          const item = (c && typeof c === 'object' ? c : {}) as Record<string, unknown>;
+          return {
+            sceneOrder: Number(item.sceneOrder) || idx + 1,
+            segmentTiming: String(item.segmentTiming || `Adegan ${idx + 1}`).trim().slice(0, 60),
+            durationSec: String(item.durationSec || '5s').trim().slice(0, 16),
+            flowMode: String(item.flowMode || 'Text-to-Video').trim().slice(0, 60),
+            cameraMotion: String(item.cameraMotion || 'Smooth Push-In').trim().slice(0, 60),
+            shotGoalId: String(item.shotGoalId || '').trim().slice(0, 240),
+            veoPromptEn: String(item.veoPromptEn || '').trim(),
+            overlayTextId: String(item.overlayTextId || '').trim().slice(0, 90),
+            sfxCueId: String(item.sfxCueId || '').trim().slice(0, 90),
+          };
+        })
+        .filter((c) => c.veoPromptEn.length > 0);
+
+      const guideRaw = Array.isArray(raw.assemblyGuideId) ? raw.assemblyGuideId : [];
+      const assemblyGuideId = guideRaw
+        .map((g) => String(g || '').trim())
+        .filter(Boolean)
+        .slice(0, 4);
+
+      return {
+        aspectRatio: ratio,
+        motionStyleLabel: String(
+          raw.motionStyleLabel || `${ratio} · Dynamic B-Roll Shotlist`
+        ).trim(),
+        strategyNoteId: String(raw.strategyNoteId || '').trim(),
+        clips,
+        assemblyGuideId,
+      };
+    };
+
+    return executeJsonAiTask({
+      buildGeminiParams: (model, thinkingLevel) => ({
+        model,
+        contents: userPrompt,
+        config: {
+          systemInstruction: CREATOR_PERSONA,
+          thinkingConfig: { thinkingLevel },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              motionStyleLabel: {
+                type: Type.STRING,
+                description: 'Ringkasan rasio dan gaya visual shotlist.',
+              },
+              strategyNoteId: {
+                type: Type.STRING,
+                description: '1-2 kalimat strategi pacing & cut B-Roll berbahasa Indonesia.',
+              },
+              clips: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    sceneOrder: { type: Type.INTEGER },
+                    segmentTiming: {
+                      type: Type.STRING,
+                      description: 'Rentang detik & peran adegan, mis. 0-3 dtk · Hook Pembuka.',
+                    },
+                    durationSec: {
+                      type: Type.STRING,
+                      description: 'Durasi target klip di Google Flow, mis. 5s atau 8s.',
+                    },
+                    flowMode: {
+                      type: Type.STRING,
+                      description: 'Mode Google Flow: Text-to-Video atau Image-to-Video.',
+                    },
+                    cameraMotion: {
+                      type: Type.STRING,
+                      description: 'Pergerakan kamera singkat, mis. Macro Orbit 45°.',
+                    },
+                    shotGoalId: {
+                      type: Type.STRING,
+                      description: 'Tujuan visual dan instruksi kapan menumpuk B-Roll di atas A-Roll.',
+                    },
+                    veoPromptEn: {
+                      type: Type.STRING,
+                      description: 'Prompt video lengkap bahasa Inggris siap tempel ke Google Flow.',
+                    },
+                    overlayTextId: {
+                      type: Type.STRING,
+                      description: 'Teks layar 2-5 kata bahasa Indonesia untuk editor CapCut/Premiere.',
+                    },
+                    sfxCueId: {
+                      type: Type.STRING,
+                      description: 'Arahan sound effect atau transisi singkat bahasa Indonesia.',
+                    },
+                  },
+                  required: [
+                    'sceneOrder',
+                    'segmentTiming',
+                    'durationSec',
+                    'flowMode',
+                    'cameraMotion',
+                    'shotGoalId',
+                    'veoPromptEn',
+                    'overlayTextId',
+                    'sfxCueId',
+                  ],
+                },
+              },
+              assemblyGuideId: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: '3 poin panduan eksekusi di Google Flow + penyusunan di editor video.',
+              },
+            },
+            required: ['motionStyleLabel', 'strategyNoteId', 'clips', 'assemblyGuideId'],
+          },
+        },
+      }),
+      parseGeminiText: (rawText) => buildNormalizedBroll(extractJsonObject(rawText)),
+      backupTask: {
+        userPrompt,
+        jsonContract: `{
+  "motionStyleLabel": "${ratio} · Dynamic B-Roll Shotlist",
+  "strategyNoteId": "1-2 kalimat strategi pacing visual B-Roll untuk naskah ini",
+  "clips": [
+    {
+      "sceneOrder": 1,
+      "segmentTiming": "0-3 dtk · Hook Pembuka",
+      "durationSec": "5s",
+      "flowMode": "Text-to-Video / Image-to-Video",
+      "cameraMotion": "Smooth Push-In Dolly",
+      "shotGoalId": "tujuan visual dan kapan B-Roll ditumpuk di atas suara A-Roll",
+      "veoPromptEn": "detailed English Veo/Google Flow cinematography prompt with subject motion, camera move, lens, studio lighting, ${ratio} framing, no baked-in text, no watermark",
+      "overlayTextId": "teks layar singkat 2-5 kata Indonesia",
+      "sfxCueId": "arahan SFX singkat Indonesia"
+    }
+  ],
+  "assemblyGuideId": [
+    "tips 1 cara pilih rasio & mode Ingredients/Frames di Google Flow",
+    "tips 2 cara render 3-4 klip B-roll memakai kuota Google AI Pro",
+    "tips 3 cara menumpuk klip di atas A-Roll dan menambahkan overlay teks di CapCut/Premiere"
+  ]
+}`,
+      },
+    }).then((res) => buildNormalizedBroll(res as Record<string, unknown>));
   }
 
   throw new AiHttpError(400, 'Aksi AI tidak dikenali.');

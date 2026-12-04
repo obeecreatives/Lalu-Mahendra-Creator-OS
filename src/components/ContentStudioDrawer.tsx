@@ -860,6 +860,9 @@ export function ContentStudioDrawer({
                     .filter(Boolean)
                     .join(' · ')
                     .slice(0, 380)}
+                  initialHook3s={form.hook3s}
+                  initialBody30s={form.body30s}
+                  initialCta15s={form.cta15s}
                   initialReferenceWork={form.sourcePortfolioRef}
                   initialVisualFormat={
                     form.format === 'Carousel'
