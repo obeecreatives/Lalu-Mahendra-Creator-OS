@@ -9,6 +9,8 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   Sparkles,
   Users,
@@ -89,7 +91,26 @@ export default function App() {
 
   const [activeView, setActiveView] = useState<WorkspaceView>('command');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('obeecreatives_sidebar_collapsed') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [showPublicBlueprint, setShowPublicBlueprint] = useState(false);
+
+  const toggleSidebarCollapsed = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('obeecreatives_sidebar_collapsed', String(next));
+      } catch {
+        // ignore storage restrictions
+      }
+      return next;
+    });
+  };
 
   const [ownWorkspace, setOwnWorkspace] = useState<Workspace | null>(null);
   const [assignedWorkspaces, setAssignedWorkspaces] = useState<Workspace[]>([]);
@@ -547,20 +568,45 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#FBF9F5] text-[#1C1917] flex">
       <OfflineIndicator />
-      {/* Left Sidebar (Desktop 256px) */}
-      <aside className="no-print hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-white border-r border-stone-200">
-        <div className="px-6 py-5 border-b border-stone-200">
-          <div className="font-serif text-lg font-bold tracking-tight text-stone-900">
-            Lalu Mahendra
-          </div>
-          <p className="text-xs text-stone-500 mt-0.5">
-            {userRole === 'assistant'
-              ? `Mode Asisten · ${activeWorkspace?.ownerName || 'Owner'}`
-              : 'Creator OS · @lalumahendra'}
-          </p>
+      {/* Left Sidebar (Desktop: 256px expanded / 72px icon-only collapsed) */}
+      <aside
+        className={`no-print hidden lg:flex lg:flex-col lg:fixed lg:inset-y-0 bg-white border-r border-stone-200 transition-all duration-200 z-30 ${
+          sidebarCollapsed ? 'lg:w-[72px]' : 'lg:w-64'
+        }`}
+      >
+        <div
+          className={`border-b border-stone-200 flex items-center ${
+            sidebarCollapsed ? 'justify-center px-2 py-4' : 'justify-between gap-2 px-5 py-4'
+          }`}
+        >
+          {!sidebarCollapsed && (
+            <div className="min-w-0">
+              <div className="font-serif text-lg font-bold tracking-tight text-stone-900 truncate">
+                Lalu Mahendra
+              </div>
+              <p className="text-xs text-stone-500 mt-0.5 truncate">
+                {userRole === 'assistant'
+                  ? `Mode Asisten · ${activeWorkspace?.ownerName || 'Owner'}`
+                  : 'Creator OS · @lalumahendra'}
+              </p>
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={toggleSidebarCollapsed}
+            title={sidebarCollapsed ? 'Perluas Sidebar' : 'Ciutkan Sidebar (Icon Only)'}
+            aria-label={sidebarCollapsed ? 'Perluas Sidebar' : 'Ciutkan Sidebar'}
+            className="p-2 text-stone-500 hover:text-stone-900 hover:bg-stone-100 transition-colors cursor-pointer shrink-0"
+          >
+            {sidebarCollapsed ? (
+              <PanelLeftOpen className="w-4 h-4" aria-hidden="true" />
+            ) : (
+              <PanelLeftClose className="w-4 h-4" aria-hidden="true" />
+            )}
+          </button>
         </div>
 
-        <nav className="flex-1 px-3 py-5 space-y-1 overflow-y-auto">
+        <nav className={`flex-1 py-5 space-y-1 overflow-y-auto ${sidebarCollapsed ? 'px-2' : 'px-3'}`}>
           {NAV_ITEMS.map((nav) => {
             const Icon = nav.icon;
             const active = activeView === nav.id;
@@ -568,105 +614,161 @@ export default function App() {
               <button
                 key={nav.id}
                 type="button"
+                title={nav.label}
+                aria-label={nav.label}
                 onClick={() => setActiveView(nav.id)}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium transition-colors cursor-pointer text-left whitespace-nowrap ${
+                className={`w-full flex items-center transition-colors cursor-pointer whitespace-nowrap ${
+                  sidebarCollapsed
+                    ? 'justify-center px-2 py-2.5'
+                    : 'gap-3 px-3 py-2.5 text-sm font-medium text-left'
+                } ${
                   active
                     ? 'bg-[#F4F0E8] text-[#1E3A8A] font-semibold'
                     : 'text-stone-600 hover:bg-stone-50 hover:text-stone-900'
                 }`}
               >
                 <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span className="truncate">{nav.label}</span>
+                {!sidebarCollapsed && <span className="truncate">{nav.label}</span>}
               </button>
             );
           })}
           <div className="pt-4 mt-4 border-t border-stone-200 space-y-1">
-            <p className="px-3 text-[10px] uppercase tracking-wider font-semibold text-stone-400 mb-1">
-              Studio Eksternal (Google AI Pro)
-            </p>
+            {!sidebarCollapsed && (
+              <p className="px-3 text-[10px] uppercase tracking-wider font-semibold text-stone-400 mb-1">
+                Studio Eksternal (Google AI Pro)
+              </p>
+            )}
             <a
               href="https://gemini.google.com/app"
               target="_blank"
               rel="noopener noreferrer"
-              className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-stone-700 hover:bg-stone-50 hover:text-[#1E3A8A] transition-colors whitespace-nowrap"
+              title="Buka Gemini App"
+              aria-label="Buka Gemini App"
+              className={`w-full flex items-center text-xs font-medium text-stone-700 hover:bg-stone-50 hover:text-[#1E3A8A] transition-colors whitespace-nowrap ${
+                sidebarCollapsed ? 'justify-center px-2 py-2.5' : 'justify-between gap-2 px-3 py-2'
+              }`}
             >
-              <span>Buka Gemini App</span>
-              <ExternalLink className="w-3.5 h-3.5 shrink-0 text-stone-400" aria-hidden="true" />
+              {sidebarCollapsed ? (
+                <Sparkles className="w-4 h-4 shrink-0 text-[#1E3A8A]" aria-hidden="true" />
+              ) : (
+                <>
+                  <span>Buka Gemini App</span>
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0 text-stone-400" aria-hidden="true" />
+                </>
+              )}
             </a>
             <a
               href="https://flow.google"
               target="_blank"
               rel="noopener noreferrer"
-              className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-stone-700 hover:bg-stone-50 hover:text-[#1E3A8A] transition-colors whitespace-nowrap"
+              title="Buka Google Flow"
+              aria-label="Buka Google Flow"
+              className={`w-full flex items-center text-xs font-medium text-stone-700 hover:bg-stone-50 hover:text-[#1E3A8A] transition-colors whitespace-nowrap ${
+                sidebarCollapsed ? 'justify-center px-2 py-2.5' : 'justify-between gap-2 px-3 py-2'
+              }`}
             >
-              <span>Buka Google Flow</span>
-              <ExternalLink className="w-3.5 h-3.5 shrink-0 text-stone-400" aria-hidden="true" />
+              {sidebarCollapsed ? (
+                <ExternalLink className="w-4 h-4 shrink-0 text-stone-600" aria-hidden="true" />
+              ) : (
+                <>
+                  <span>Buka Google Flow</span>
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0 text-stone-400" aria-hidden="true" />
+                </>
+              )}
             </a>
           </div>
         </nav>
 
-        <div className="p-4 border-t border-stone-200 space-y-4">
-          {assignedWorkspaces.length > 0 && ownWorkspace && (
-            <div>
-              <label className="block text-[11px] uppercase tracking-wider text-stone-500 mb-1.5">
-                Workspace Aktif
-              </label>
-              <select
-                value={selectedWorkspaceId || ownWorkspace.ownerId}
-                onChange={(e) => setSelectedWorkspaceId(e.target.value)}
-                className="w-full px-2.5 py-1.5 bg-[#FBF9F5] border border-stone-200 text-xs font-medium text-stone-800 focus:outline-none focus:border-[#1E3A8A]"
+        <div className={`border-t border-stone-200 ${sidebarCollapsed ? 'p-2 space-y-2' : 'p-4 space-y-4'}`}>
+          {!sidebarCollapsed ? (
+            <>
+              {assignedWorkspaces.length > 0 && ownWorkspace && (
+                <div>
+                  <label className="block text-[11px] uppercase tracking-wider text-stone-500 mb-1.5">
+                    Workspace Aktif
+                  </label>
+                  <select
+                    value={selectedWorkspaceId || ownWorkspace.ownerId}
+                    onChange={(e) => setSelectedWorkspaceId(e.target.value)}
+                    className="w-full px-2.5 py-1.5 bg-[#FBF9F5] border border-stone-200 text-xs font-medium text-stone-800 focus:outline-none focus:border-[#1E3A8A]"
+                  >
+                    {assignedWorkspaces.map((ws) => (
+                      <option key={ws.ownerId} value={ws.ownerId}>
+                        Asisten: {ws.ownerName}
+                      </option>
+                    ))}
+                    <option value={ownWorkspace.ownerId}>Workspace Pribadi</option>
+                  </select>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-[11px] uppercase tracking-wider text-stone-500 mb-1.5">
+                  Fase Aktif 90 Hari
+                </label>
+                <select
+                  value={activePhase}
+                  disabled={userRole !== 'owner'}
+                  onChange={(e) => void handlePhaseChange(e.target.value as StrategyPhase)}
+                  className="w-full px-2.5 py-1.5 bg-[#FBF9F5] border border-stone-200 text-xs font-medium text-stone-800 disabled:opacity-65 focus:outline-none focus:border-[#1E3A8A]"
+                >
+                  <option value="phase-1">Fase 1 · Kalibrasi (Mg 1–4)</option>
+                  <option value="phase-2">Fase 2 · Serialisasi (Mg 5–8)</option>
+                  <option value="phase-3">Fase 3 · Flywheel (Mg 9–12+)</option>
+                </select>
+                {userRole !== 'owner' && (
+                  <p className="text-[11px] text-stone-400 mt-1">Fase dikunci oleh Owner</p>
+                )}
+              </div>
+
+              <PWAInstallButton variant="sidebar" />
+
+              <div className="pt-3 border-t border-stone-100 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-stone-900 truncate">
+                    {user.displayName || 'Lalu Mahendra'}
+                  </p>
+                  <p className="text-[11px] text-stone-500 truncate">
+                    {userRole === 'owner' ? 'Owner · ' : 'Asisten · '}
+                    {user.email}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleSignOut()}
+                  title="Keluar akun"
+                  aria-label="Keluar akun"
+                  className="p-2 text-stone-500 hover:text-red-700 hover:bg-stone-100 transition-colors cursor-pointer shrink-0"
+                >
+                  <LogOut className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+            </>
+          ) : (
+            <div className="flex flex-col items-center gap-2 py-1">
+              <span
+                title={`Fase Aktif: ${
+                  activePhase === 'phase-1'
+                    ? 'Fase 1 Kalibrasi'
+                    : activePhase === 'phase-2'
+                      ? 'Fase 2 Serialisasi'
+                      : 'Fase 3 Flywheel'
+                }`}
+                className="w-9 h-8 flex items-center justify-center bg-[#F4F0E8] border border-stone-200 text-[11px] font-mono font-semibold text-[#1E3A8A]"
               >
-                {assignedWorkspaces.map((ws) => (
-                  <option key={ws.ownerId} value={ws.ownerId}>
-                    Asisten: {ws.ownerName}
-                  </option>
-                ))}
-                <option value={ownWorkspace.ownerId}>Workspace Pribadi</option>
-              </select>
+                {activePhase === 'phase-1' ? 'F1' : activePhase === 'phase-2' ? 'F2' : 'F3'}
+              </span>
+              <button
+                type="button"
+                onClick={() => void handleSignOut()}
+                title={`Keluar (${user.displayName || user.email || 'Akun'})`}
+                aria-label="Keluar akun"
+                className="p-2 text-stone-500 hover:text-red-700 hover:bg-stone-100 transition-colors cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" aria-hidden="true" />
+              </button>
             </div>
           )}
-
-          <div>
-            <label className="block text-[11px] uppercase tracking-wider text-stone-500 mb-1.5">
-              Fase Aktif 90 Hari
-            </label>
-            <select
-              value={activePhase}
-              disabled={userRole !== 'owner'}
-              onChange={(e) => void handlePhaseChange(e.target.value as StrategyPhase)}
-              className="w-full px-2.5 py-1.5 bg-[#FBF9F5] border border-stone-200 text-xs font-medium text-stone-800 disabled:opacity-65 focus:outline-none focus:border-[#1E3A8A]"
-            >
-              <option value="phase-1">Fase 1 · Kalibrasi (Mg 1–4)</option>
-              <option value="phase-2">Fase 2 · Serialisasi (Mg 5–8)</option>
-              <option value="phase-3">Fase 3 · Flywheel (Mg 9–12+)</option>
-            </select>
-            {userRole !== 'owner' && (
-              <p className="text-[11px] text-stone-400 mt-1">Fase dikunci oleh Owner</p>
-            )}
-          </div>
-
-          <PWAInstallButton variant="sidebar" />
-
-          <div className="pt-3 border-t border-stone-100 flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <p className="text-xs font-semibold text-stone-900 truncate">
-                {user.displayName || 'Lalu Mahendra'}
-              </p>
-              <p className="text-[11px] text-stone-500 truncate">
-                {userRole === 'owner' ? 'Owner · ' : 'Asisten · '}
-                {user.email}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => void handleSignOut()}
-              title="Keluar akun"
-              aria-label="Keluar akun"
-              className="p-2 text-stone-500 hover:text-red-700 hover:bg-stone-100 transition-colors cursor-pointer shrink-0"
-            >
-              <LogOut className="w-4 h-4" aria-hidden="true" />
-            </button>
-          </div>
         </div>
       </aside>
 
@@ -799,7 +901,11 @@ export default function App() {
       )}
 
       {/* Main Content Area */}
-      <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
+      <div
+        className={`flex-1 flex flex-col min-w-0 transition-all duration-200 ${
+          sidebarCollapsed ? 'lg:pl-[72px]' : 'lg:pl-64'
+        }`}
+      >
         {/* Top Bar Contract: Breadcrumb on Left, Actions on Right */}
         <header className="no-print sticky top-0 z-20 bg-[#FBF9F5]/95 backdrop-blur-sm border-b border-stone-200">
           <div className="px-4 sm:px-6 py-2.5 sm:py-3.5 flex items-center justify-between gap-2 sm:gap-6">

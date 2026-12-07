@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BarChart3, Check, Copy, ExternalLink, Play, RotateCcw, Sparkles, Trash2, X } from 'lucide-react';
+import { BarChart3, Check, Copy, ExternalLink, Maximize2, Minimize2, Play, RotateCcw, Sparkles, Trash2, X } from 'lucide-react';
 import {
   requestAngleReframe,
   requestCredibleBenchmarks,
@@ -106,6 +106,7 @@ export function ContentStudioDrawer({
   const [rehookResult, setRehookResult] = useState<RehookResult | null>(null);
   const [copiedLabel, setCopiedLabel] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [isFullWidth, setIsFullWidth] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -326,8 +327,14 @@ export function ContentStudioDrawer({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-stone-900/40 backdrop-blur-[1px]">
-      <div className="w-full sm:max-w-3xl bg-[#FBF9F5] h-full sm:border-l border-stone-200 flex flex-col">
+    <div className="fixed inset-0 z-50 flex justify-end bg-stone-900/45 backdrop-blur-[1px]">
+      <div
+        className={`w-full bg-[#FBF9F5] h-full flex flex-col transition-all duration-200 ${
+          isFullWidth
+            ? 'max-w-full'
+            : 'sm:max-w-[94vw] xl:max-w-[1220px] sm:border-l border-stone-200'
+        }`}
+      >
         {/* Drawer Header */}
         <div className="px-4 sm:px-6 py-3.5 sm:py-4 bg-white border-b border-stone-200 flex items-center justify-between gap-3">
           <div className="min-w-0">
@@ -339,14 +346,34 @@ export function ContentStudioDrawer({
               {form.title || 'Topik Konten Baru'}
             </h2>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Tutup studio konten"
-            className="p-2.5 text-stone-500 hover:text-stone-900 hover:bg-stone-100 transition-colors cursor-pointer shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsFullWidth((prev) => !prev)}
+              title={isFullWidth ? 'Kembalikan ukuran lebar standar' : 'Perluas ke Layar Penuh'}
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-stone-700 bg-[#F4F0E8] border border-stone-200 hover:border-stone-400 transition-colors cursor-pointer"
+            >
+              {isFullWidth ? (
+                <>
+                  <Minimize2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Standar</span>
+                </>
+              ) : (
+                <>
+                  <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Layar Penuh</span>
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Tutup studio konten"
+              className="p-2.5 text-stone-500 hover:text-stone-900 hover:bg-stone-100 transition-colors cursor-pointer min-h-[44px] min-w-[44px] flex items-center justify-center"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Drawer Tab Selector */}

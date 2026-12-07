@@ -1,5 +1,8 @@
 export type SlidePhotoLayout = 'full-scrim' | 'split-top' | 'split-bottom' | 'clean-poster';
 export type SlidePhotoFocus = 'top' | 'center' | 'bottom';
+export type SlideTextPosition = 'top' | 'center' | 'bottom';
+export type SlideTextAlign = 'left' | 'center' | 'right';
+export type SlideFontFamily = 'playfair' | 'jakarta' | 'oswald' | 'space' | 'mono';
 
 export interface SlideVisualConfig {
   imageDataUrl?: string;
@@ -8,6 +11,11 @@ export interface SlideVisualConfig {
   focus: SlidePhotoFocus;
   scrimOpacity: number; // 0.15 to 0.85
   showCleanFooter: boolean;
+  textPosition?: SlideTextPosition;
+  textOffsetPct?: number; // -18 to +18
+  textAlign?: SlideTextAlign;
+  fontFamily?: SlideFontFamily;
+  fontSizePct?: number; // 75 to 145
 }
 
 export interface PersistedSlideStudioState {
@@ -104,7 +112,6 @@ export async function readImageFileAsOptimizedDataUrl(
     }
     ctx.drawImage(img, 0, 0, targetW, targetH);
 
-    // Keep alpha transparency for PNG if small, otherwise clean high-quality JPEG
     const isPng = file.type === 'image/png';
     return canvas.toDataURL(isPng ? 'image/png' : 'image/jpeg', 0.92);
   } finally {

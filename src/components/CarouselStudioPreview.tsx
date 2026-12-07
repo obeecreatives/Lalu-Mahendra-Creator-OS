@@ -7,6 +7,9 @@ import {
   type DragEvent,
 } from 'react';
 import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
   Check,
   Copy,
   Download,
@@ -21,8 +24,11 @@ import {
   loadPersistedSlideStudio,
   readImageFileAsOptimizedDataUrl,
   savePersistedSlideStudio,
+  type SlideFontFamily,
   type SlidePhotoFocus,
   type SlidePhotoLayout,
+  type SlideTextAlign,
+  type SlideTextPosition,
   type SlideVisualConfig,
 } from '../utils/slideImageStore';
 
@@ -40,6 +46,58 @@ const DEFAULT_SLIDE_CONFIG: SlideVisualConfig = {
   focus: 'center',
   scrimOpacity: 0.56,
   showCleanFooter: true,
+  textPosition: 'bottom',
+  textOffsetPct: 0,
+  textAlign: 'left',
+  fontFamily: 'playfair',
+  fontSizePct: 100,
+};
+
+const FONT_OPTIONS: Record<
+  SlideFontFamily,
+  {
+    label: string;
+    headlineCss: string;
+    bodyCss: string;
+    headlineWeight: string;
+    leadingFactor: number;
+  }
+> = {
+  playfair: {
+    label: 'Editorial Serif',
+    headlineCss: '"Playfair Display", Georgia, serif',
+    bodyCss: '"Plus Jakarta Sans", system-ui, sans-serif',
+    headlineWeight: '700',
+    leadingFactor: 1.24,
+  },
+  jakarta: {
+    label: 'Modern Sans',
+    headlineCss: '"Plus Jakarta Sans", system-ui, sans-serif',
+    bodyCss: '"Plus Jakarta Sans", system-ui, sans-serif',
+    headlineWeight: '700',
+    leadingFactor: 1.22,
+  },
+  oswald: {
+    label: 'Bold Poster',
+    headlineCss: '"Oswald", system-ui, sans-serif',
+    bodyCss: '"Plus Jakarta Sans", system-ui, sans-serif',
+    headlineWeight: '700',
+    leadingFactor: 1.16,
+  },
+  space: {
+    label: 'Creative Tech',
+    headlineCss: '"Space Grotesk", system-ui, sans-serif',
+    bodyCss: '"Plus Jakarta Sans", system-ui, sans-serif',
+    headlineWeight: '700',
+    leadingFactor: 1.2,
+  },
+  mono: {
+    label: 'Studio Mono',
+    headlineCss: '"JetBrains Mono", ui-monospace, monospace',
+    bodyCss: '"JetBrains Mono", ui-monospace, monospace',
+    headlineWeight: '700',
+    leadingFactor: 1.26,
+  },
 };
 
 const LAYOUT_OPTIONS: Array<{
@@ -50,7 +108,7 @@ const LAYOUT_OPTIONS: Array<{
   {
     id: 'full-scrim',
     label: 'Foto Full + Teks',
-    hint: 'Foto memenuhi 4:5 dengan gradasi gelap agar tipografi tetap tajam.',
+    hint: 'Foto memenuhi 4:5 dengan gradasi otomatis mengikuti posisi teks (Atas/Tengah/Bawah).',
   },
   {
     id: 'split-top',
@@ -105,6 +163,49 @@ const THEME_STYLES: Record<
     border: '#33302E',
   },
 };
+
+function getDirectionalScrimStops(
+  textPosition: SlideTextPosition,
+  scrimOpacity: number
+): Array<{ offset: number; alpha: number }> {
+  const strong = Math.min(0.94, scrimOpacity + 0.25);
+  const mid = Math.min(0.84, scrimOpacity * 0.72);
+  const soft = Math.max(0.06, scrimOpacity * 0.16);
+
+  if (textPosition === 'top') {
+    return [
+      { offset: 0, alpha: strong },
+      { offset: 0.48, alpha: mid },
+      { offset: 0.8, alpha: soft * 1.4 },
+      { offset: 1, alpha: soft },
+    ];
+  }
+
+  if (textPosition === 'center') {
+    return [
+      { offset: 0, alpha: soft * 1.8 },
+      { offset: 0.35, alpha: mid },
+      { offset: 0.52, alpha: strong * 0.92 },
+      { offset: 0.72, alpha: mid },
+      { offset: 1, alpha: soft * 2 },
+    ];
+  }
+
+  return [
+    { offset: 0, alpha: soft },
+    { offset: 0.38, alpha: soft * 1.5 },
+    { offset: 0.65, alpha: mid },
+    { offset: 1, alpha: strong },
+  ];
+}
+
+function buildCssScrimGradient(textPosition: SlideTextPosition, scrimOpacity: number): string {
+  const stops = getDirectionalScrimStops(textPosition, scrimOpacity);
+  const parts = stops.map(
+    (s) => `rgba(12,10,9,${s.alpha.toFixed(2)}) ${Math.round(s.offset * 100)}%`
+  );
+  return `linear-gradient(180deg, ${parts.join(', ')})`;
+}
 
 export function parseCarouselOutline(rawOutline: string, fallbackTitle: string): ParsedSlide[] {
   const cleaned = (rawOutline || '').trim();
@@ -211,11 +312,9 @@ function drawCoverImage(
   let sHeight = sh;
 
   if (sourceRatio > targetRatio) {
-    // Source is wider: crop width centered
     sWidth = sh * targetRatio;
     sx = (sw - sWidth) / 2;
   } else {
-    // Source is taller: crop height using focus (top=0, center=0.5, bottom=1)
     sHeight = sw / targetRatio;
     const factor = focus === 'top' ? 0 : focus === 'bottom' ? 1 : 0.5;
     sy = (sh - sHeight) * factor;
@@ -229,6 +328,29 @@ function drawCoverImage(
   ctx.restore();
 }
 
+function computeScaledFontPx(
+  headline: string,
+  slideIndex: number,
+  isSplit: boolean,
+  fontSizePct: number
+): { headlinePx: number; bodyPx: number } {
+  const baseHeadline = isSplit
+    ? headline.length > 72
+      ? 40
+      : 46
+    : headline.length > 82
+      ? 48
+      : slideIndex === 1
+        ? 60
+        : 54;
+  const baseBody = isSplit ? 27 : 31;
+  const scale = Math.max(0.75, Math.min(1.45, fontSizePct / 100));
+  return {
+    headlinePx: Math.round(baseHeadline * scale),
+    bodyPx: Math.round(baseBody * (0.88 + (scale - 1) * 0.65)),
+  };
+}
+
 async function renderSlideToPngBlob(
   slide: ParsedSlide,
   totalSlides: number,
@@ -237,6 +359,14 @@ async function renderSlideToPngBlob(
   seriesTitle: string,
   visualConfig?: SlideVisualConfig
 ): Promise<Blob | null> {
+  if (typeof document !== 'undefined' && document.fonts?.ready) {
+    try {
+      await document.fonts.ready;
+    } catch {
+      // continue even if font readiness rejects
+    }
+  }
+
   const width = 1080;
   const height = 1350;
   const canvas = document.createElement('canvas');
@@ -246,22 +376,27 @@ async function renderSlideToPngBlob(
   if (!ctx) return null;
 
   const theme = THEME_STYLES[themeKey];
-  const hasPhoto = Boolean(visualConfig?.imageDataUrl);
-  const layout: SlidePhotoLayout = visualConfig?.layout || 'full-scrim';
-  const focus: SlidePhotoFocus = visualConfig?.focus || 'center';
-  const scrimOpacity = visualConfig?.scrimOpacity ?? 0.56;
-  const showCleanFooter = visualConfig?.showCleanFooter ?? true;
+  const cfg: SlideVisualConfig = { ...DEFAULT_SLIDE_CONFIG, ...visualConfig };
+  const hasPhoto = Boolean(cfg.imageDataUrl);
+  const layout: SlidePhotoLayout = cfg.layout;
+  const focus: SlidePhotoFocus = cfg.focus;
+  const scrimOpacity = cfg.scrimOpacity;
+  const showCleanFooter = cfg.showCleanFooter;
+  const textPosition: SlideTextPosition = cfg.textPosition || 'bottom';
+  const textOffsetPct = cfg.textOffsetPct ?? 0;
+  const textAlign: SlideTextAlign = cfg.textAlign || 'left';
+  const fontMeta = FONT_OPTIONS[cfg.fontFamily || 'playfair'];
+  const fontSizePct = cfg.fontSizePct ?? 100;
 
   let loadedImg: HTMLImageElement | null = null;
-  if (hasPhoto && visualConfig?.imageDataUrl) {
+  if (hasPhoto && cfg.imageDataUrl) {
     try {
-      loadedImg = await loadImageElement(visualConfig.imageDataUrl);
+      loadedImg = await loadImageElement(cfg.imageDataUrl);
     } catch {
       loadedImg = null;
     }
   }
 
-  // Base background
   ctx.fillStyle = theme.bg;
   ctx.fillRect(0, 0, width, height);
 
@@ -270,6 +405,9 @@ async function renderSlideToPngBlob(
   const footerY = height - 130;
   const rightTag =
     totalSlides <= 1 ? '4:5 STUDIO' : slide.index === totalSlides ? 'SIMPAN & BAGIKAN' : 'SWIPE →';
+
+  const alignX =
+    textAlign === 'center' ? width / 2 : textAlign === 'right' ? width - padX : padX;
 
   if (loadedImg && layout === 'clean-poster') {
     drawCoverImage(ctx, loadedImg, 0, 0, width, height, focus);
@@ -281,13 +419,14 @@ async function renderSlideToPngBlob(
       ctx.fillStyle = bottomGrad;
       ctx.fillRect(0, height - 260, width, 260);
 
+      ctx.textAlign = 'left';
       ctx.fillStyle = '#FBF9F5';
-      ctx.font = '600 25px system-ui, -apple-system, sans-serif';
+      ctx.font = '600 25px "Plus Jakarta Sans", system-ui, sans-serif';
       ctx.fillText(accountLabel || '@lalumahendra', padX, height - 96);
 
       if (totalSlides > 1) {
         ctx.fillStyle = '#F59E0B';
-        ctx.font = '600 24px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.font = '600 24px "JetBrains Mono", ui-monospace, monospace';
         const tagW = ctx.measureText(rightTag).width;
         ctx.fillText(rightTag, width - padX - tagW, height - 96);
       }
@@ -299,17 +438,16 @@ async function renderSlideToPngBlob(
   if (loadedImg && layout === 'full-scrim') {
     drawCoverImage(ctx, loadedImg, 0, 0, width, height, focus);
 
-    // Editorial dark gradient overlay for guaranteed readability
     const grad = ctx.createLinearGradient(0, 0, 0, height);
-    grad.addColorStop(0, `rgba(12, 10, 9, ${Math.min(0.88, scrimOpacity * 0.92)})`);
-    grad.addColorStop(0.42, `rgba(12, 10, 9, ${Math.min(0.82, scrimOpacity * 0.68)})`);
-    grad.addColorStop(1, `rgba(12, 10, 9, ${Math.min(0.94, scrimOpacity + 0.24)})`);
+    for (const stop of getDirectionalScrimStops(textPosition, scrimOpacity)) {
+      grad.addColorStop(stop.offset, `rgba(12, 10, 9, ${stop.alpha})`);
+    }
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, width, height);
 
-    // Header
+    ctx.textAlign = 'left';
     ctx.fillStyle = '#F59E0B';
-    ctx.font = '600 26px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.font = '600 26px "JetBrains Mono", ui-monospace, monospace';
     ctx.fillText(
       totalSlides > 1
         ? `${String(slide.index).padStart(2, '0')} / ${String(totalSlides).padStart(2, '0')}`
@@ -319,7 +457,7 @@ async function renderSlideToPngBlob(
     );
 
     ctx.fillStyle = 'rgba(245, 245, 244, 0.78)';
-    ctx.font = '500 23px system-ui, -apple-system, sans-serif';
+    ctx.font = '500 23px "Plus Jakarta Sans", system-ui, sans-serif';
     const headerSeries = seriesTitle.length > 40 ? `${seriesTitle.slice(0, 40)}…` : seriesTitle;
     if (slide.index > 1 && headerSeries) {
       ctx.fillText(headerSeries, padX, topSafeY + 46);
@@ -332,40 +470,62 @@ async function renderSlideToPngBlob(
     ctx.lineTo(width - padX, topSafeY + 80);
     ctx.stroke();
 
-    // Lower-middle anchor for text so photo top remains open & dramatic
-    ctx.fillStyle = '#FBF9F5';
-    const headlineSize = slide.headline.length > 76 ? 50 : slide.index === 1 ? 62 : 56;
-    ctx.font = `700 ${headlineSize}px Georgia, "Times New Roman", serif`;
-    const headlineLines = wrapCanvasText(ctx, slide.headline, width - padX * 2).slice(0, 5);
-    const headlineLeading = Math.round(headlineSize * 1.24);
+    const { headlinePx, bodyPx } = computeScaledFontPx(
+      slide.headline,
+      slide.index,
+      false,
+      fontSizePct
+    );
+    ctx.font = `${fontMeta.headlineWeight} ${headlinePx}px ${fontMeta.headlineCss}`;
+    const headlineLines = wrapCanvasText(ctx, slide.headline, width - padX * 2).slice(0, 6);
+    const headlineLeading = Math.round(headlinePx * fontMeta.leadingFactor);
 
-    ctx.font = '400 32px system-ui, -apple-system, sans-serif';
+    ctx.font = `400 ${bodyPx}px ${fontMeta.bodyCss}`;
     const bodyLines = slide.body
       ? wrapCanvasText(ctx, slide.body, width - padX * 2).slice(0, 5)
       : [];
-    const totalTextBlockH =
-      headlineLines.length * headlineLeading + (bodyLines.length > 0 ? 28 + bodyLines.length * 46 : 0);
+    const bodyLeading = Math.round(bodyPx * 1.42);
+    const blockH =
+      headlineLines.length * headlineLeading +
+      (bodyLines.length > 0 ? 22 + bodyLines.length * bodyLeading : 0);
 
-    let cursorY = Math.max(topSafeY + 180, footerY - 120 - totalTextBlockH);
+    const safeTop = topSafeY + 125;
+    const safeBottom = footerY - 82;
+    const availableH = Math.max(200, safeBottom - safeTop);
 
-    ctx.font = `700 ${headlineSize}px Georgia, "Times New Roman", serif`;
+    let baseStartY: number;
+    if (textPosition === 'top') {
+      baseStartY = safeTop + headlinePx;
+    } else if (textPosition === 'center') {
+      baseStartY = safeTop + Math.max(0, (availableH - blockH) / 2) + headlinePx;
+    } else {
+      baseStartY = safeBottom - blockH + headlinePx;
+    }
+    const shiftPx = Math.round((availableH * textOffsetPct) / 100);
+    let cursorY = Math.max(
+      safeTop + headlinePx,
+      Math.min(safeBottom - blockH + headlinePx, baseStartY + shiftPx)
+    );
+
+    ctx.textAlign = textAlign;
+    ctx.font = `${fontMeta.headlineWeight} ${headlinePx}px ${fontMeta.headlineCss}`;
     ctx.fillStyle = '#FBF9F5';
     for (const line of headlineLines) {
-      ctx.fillText(line, padX, cursorY);
+      ctx.fillText(line, alignX, cursorY);
       cursorY += headlineLeading;
     }
 
     if (bodyLines.length > 0) {
-      cursorY += 22;
-      ctx.fillStyle = 'rgba(245, 245, 244, 0.88)';
-      ctx.font = '400 32px system-ui, -apple-system, sans-serif';
+      cursorY += 20;
+      ctx.fillStyle = 'rgba(245, 245, 244, 0.9)';
+      ctx.font = `400 ${bodyPx}px ${fontMeta.bodyCss}`;
       for (const line of bodyLines) {
-        ctx.fillText(line, padX, cursorY);
-        cursorY += 46;
+        ctx.fillText(line, alignX, cursorY);
+        cursorY += bodyLeading;
       }
     }
 
-    // Footer
+    ctx.textAlign = 'left';
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -374,11 +534,11 @@ async function renderSlideToPngBlob(
     ctx.stroke();
 
     ctx.fillStyle = '#FBF9F5';
-    ctx.font = '600 26px system-ui, -apple-system, sans-serif';
+    ctx.font = '600 26px "Plus Jakarta Sans", system-ui, sans-serif';
     ctx.fillText(accountLabel || '@lalumahendra', padX, footerY);
 
     ctx.fillStyle = '#F59E0B';
-    ctx.font = '600 24px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.font = '600 24px "JetBrains Mono", ui-monospace, monospace';
     const tagW = ctx.measureText(rightTag).width;
     ctx.fillText(rightTag, width - padX - tagW, footerY);
 
@@ -389,9 +549,9 @@ async function renderSlideToPngBlob(
     const imgPadX = 64;
     const imgW = width - imgPadX * 2;
 
-    // Header bar
+    ctx.textAlign = 'left';
     ctx.fillStyle = theme.accent;
-    ctx.font = '600 24px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.font = '600 24px "JetBrains Mono", ui-monospace, monospace';
     ctx.fillText(
       totalSlides > 1
         ? `${String(slide.index).padStart(2, '0')} / ${String(totalSlides).padStart(2, '0')}`
@@ -400,58 +560,67 @@ async function renderSlideToPngBlob(
       106
     );
     ctx.fillStyle = theme.muted;
-    ctx.font = '500 22px system-ui, -apple-system, sans-serif';
+    ctx.font = '500 22px "Plus Jakarta Sans", system-ui, sans-serif';
     const slideBadge = totalSlides > 1 ? slide.label : 'FOTO TUNGGAL';
     const badgeW = ctx.measureText(slideBadge).width;
     ctx.fillText(slideBadge, width - padX - badgeW, 106);
 
+    const { headlinePx, bodyPx } = computeScaledFontPx(
+      slide.headline,
+      slide.index,
+      true,
+      fontSizePct
+    );
+    const headlineLeading = Math.round(headlinePx * fontMeta.leadingFactor);
+    const bodyLeading = Math.round(bodyPx * 1.4);
+
     if (layout === 'split-top') {
       const photoY = 140;
-      const photoH = 610;
+      const photoH = 600;
       drawCoverImage(ctx, loadedImg, imgPadX, photoY, imgW, photoH, focus);
       ctx.strokeStyle = theme.border;
       ctx.lineWidth = 2;
       ctx.strokeRect(imgPadX, photoY, imgW, photoH);
 
-      let cursorY = photoY + photoH + 74;
-      const headlineSize = slide.headline.length > 72 ? 42 : 48;
+      ctx.textAlign = textAlign;
+      let cursorY = photoY + photoH + 68;
       ctx.fillStyle = theme.text;
-      ctx.font = `700 ${headlineSize}px Georgia, "Times New Roman", serif`;
+      ctx.font = `${fontMeta.headlineWeight} ${headlinePx}px ${fontMeta.headlineCss}`;
       const headlineLines = wrapCanvasText(ctx, slide.headline, width - padX * 2).slice(0, 4);
       for (const line of headlineLines) {
-        ctx.fillText(line, padX, cursorY);
-        cursorY += Math.round(headlineSize * 1.24);
-      }
-
-      if (slide.body) {
-        cursorY += 16;
-        ctx.fillStyle = theme.muted;
-        ctx.font = '400 29px system-ui, -apple-system, sans-serif';
-        const bodyLines = wrapCanvasText(ctx, slide.body, width - padX * 2).slice(0, 4);
-        for (const line of bodyLines) {
-          ctx.fillText(line, padX, cursorY);
-          cursorY += 42;
-        }
-      }
-    } else {
-      let cursorY = 190;
-      const headlineSize = slide.headline.length > 72 ? 42 : 48;
-      ctx.fillStyle = theme.text;
-      ctx.font = `700 ${headlineSize}px Georgia, "Times New Roman", serif`;
-      const headlineLines = wrapCanvasText(ctx, slide.headline, width - padX * 2).slice(0, 4);
-      for (const line of headlineLines) {
-        ctx.fillText(line, padX, cursorY);
-        cursorY += Math.round(headlineSize * 1.24);
+        ctx.fillText(line, alignX, cursorY);
+        cursorY += headlineLeading;
       }
 
       if (slide.body) {
         cursorY += 14;
         ctx.fillStyle = theme.muted;
-        ctx.font = '400 28px system-ui, -apple-system, sans-serif';
+        ctx.font = `400 ${bodyPx}px ${fontMeta.bodyCss}`;
+        const bodyLines = wrapCanvasText(ctx, slide.body, width - padX * 2).slice(0, 4);
+        for (const line of bodyLines) {
+          ctx.fillText(line, alignX, cursorY);
+          cursorY += bodyLeading;
+        }
+      }
+    } else {
+      ctx.textAlign = textAlign;
+      let cursorY = 186;
+      ctx.fillStyle = theme.text;
+      ctx.font = `${fontMeta.headlineWeight} ${headlinePx}px ${fontMeta.headlineCss}`;
+      const headlineLines = wrapCanvasText(ctx, slide.headline, width - padX * 2).slice(0, 4);
+      for (const line of headlineLines) {
+        ctx.fillText(line, alignX, cursorY);
+        cursorY += headlineLeading;
+      }
+
+      if (slide.body) {
+        cursorY += 12;
+        ctx.fillStyle = theme.muted;
+        ctx.font = `400 ${bodyPx}px ${fontMeta.bodyCss}`;
         const bodyLines = wrapCanvasText(ctx, slide.body, width - padX * 2).slice(0, 3);
         for (const line of bodyLines) {
-          ctx.fillText(line, padX, cursorY);
-          cursorY += 40;
+          ctx.fillText(line, alignX, cursorY);
+          cursorY += bodyLeading;
         }
       }
 
@@ -463,7 +632,7 @@ async function renderSlideToPngBlob(
       ctx.strokeRect(imgPadX, photoY, imgW, photoH);
     }
 
-    // Footer
+    ctx.textAlign = 'left';
     ctx.strokeStyle = theme.border;
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -472,11 +641,11 @@ async function renderSlideToPngBlob(
     ctx.stroke();
 
     ctx.fillStyle = theme.text;
-    ctx.font = '600 25px system-ui, -apple-system, sans-serif';
+    ctx.font = '600 25px "Plus Jakarta Sans", system-ui, sans-serif';
     ctx.fillText(accountLabel || '@lalumahendra', padX, footerY);
 
     ctx.fillStyle = theme.accent;
-    ctx.font = '600 23px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.font = '600 23px "JetBrains Mono", ui-monospace, monospace';
     const tagW = ctx.measureText(rightTag).width;
     ctx.fillText(rightTag, width - padX - tagW, footerY);
 
@@ -484,8 +653,9 @@ async function renderSlideToPngBlob(
   }
 
   // Standard typographic editorial card (no photo attached)
+  ctx.textAlign = 'left';
   ctx.fillStyle = theme.accent;
-  ctx.font = '600 26px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.font = '600 26px "JetBrains Mono", ui-monospace, monospace';
   ctx.fillText(
     totalSlides > 1
       ? `${String(slide.index).padStart(2, '0')} / ${String(totalSlides).padStart(2, '0')}`
@@ -495,7 +665,7 @@ async function renderSlideToPngBlob(
   );
 
   ctx.fillStyle = theme.muted;
-  ctx.font = '500 24px system-ui, -apple-system, sans-serif';
+  ctx.font = '500 24px "Plus Jakarta Sans", system-ui, sans-serif';
   const headerSeries = seriesTitle.length > 42 ? `${seriesTitle.slice(0, 42)}…` : seriesTitle;
   if (slide.index > 1 && headerSeries) {
     ctx.fillText(headerSeries, padX, topSafeY + 48);
@@ -508,41 +678,62 @@ async function renderSlideToPngBlob(
   ctx.lineTo(width - padX, topSafeY + 86);
   ctx.stroke();
 
-  ctx.fillStyle = theme.text;
-  const headlineSize = slide.headline.length > 82 ? 50 : slide.index === 1 ? 64 : 58;
-  ctx.font = `700 ${headlineSize}px Georgia, "Times New Roman", serif`;
+  const { headlinePx, bodyPx } = computeScaledFontPx(
+    slide.headline,
+    slide.index,
+    false,
+    fontSizePct
+  );
+  ctx.font = `${fontMeta.headlineWeight} ${headlinePx}px ${fontMeta.headlineCss}`;
   const headlineLines = wrapCanvasText(ctx, slide.headline, width - padX * 2).slice(0, 6);
-  const headlineLeading = Math.round(headlineSize * 1.24);
+  const headlineLeading = Math.round(headlinePx * fontMeta.leadingFactor);
 
-  ctx.font = '400 34px system-ui, -apple-system, sans-serif';
-  const bodyLines = slide.body ? wrapCanvasText(ctx, slide.body, width - padX * 2).slice(0, 6) : [];
+  ctx.font = `400 ${bodyPx}px ${fontMeta.bodyCss}`;
+  const bodyLines = slide.body
+    ? wrapCanvasText(ctx, slide.body, width - padX * 2).slice(0, 6)
+    : [];
+  const bodyLeading = Math.round(bodyPx * 1.44);
   const blockH =
-    headlineLines.length * headlineLeading + (bodyLines.length > 0 ? 36 + bodyLines.length * 50 : 0);
+    headlineLines.length * headlineLeading +
+    (bodyLines.length > 0 ? 30 + bodyLines.length * bodyLeading : 0);
 
-  const safeContentTop = topSafeY + 146;
-  const safeContentBottom = footerY - 82;
+  const safeTop = topSafeY + 135;
+  const safeBottom = footerY - 82;
+  const availableH = Math.max(200, safeBottom - safeTop);
+
+  let baseStartY: number;
+  if (textPosition === 'top') {
+    baseStartY = safeTop + headlinePx;
+  } else if (textPosition === 'bottom') {
+    baseStartY = safeBottom - blockH + headlinePx;
+  } else {
+    baseStartY = safeTop + Math.max(0, (availableH - blockH) / 2) + headlinePx;
+  }
+  const shiftPx = Math.round((availableH * textOffsetPct) / 100);
   let cursorY = Math.max(
-    safeContentTop + headlineSize,
-    Math.round((safeContentTop + safeContentBottom - blockH) / 2) + headlineSize
+    safeTop + headlinePx,
+    Math.min(safeBottom - blockH + headlinePx, baseStartY + shiftPx)
   );
 
-  ctx.font = `700 ${headlineSize}px Georgia, "Times New Roman", serif`;
+  ctx.textAlign = textAlign;
+  ctx.font = `${fontMeta.headlineWeight} ${headlinePx}px ${fontMeta.headlineCss}`;
   ctx.fillStyle = theme.text;
   for (const line of headlineLines) {
-    ctx.fillText(line, padX, cursorY);
+    ctx.fillText(line, alignX, cursorY);
     cursorY += headlineLeading;
   }
 
   if (bodyLines.length > 0) {
-    cursorY += 34;
+    cursorY += 28;
     ctx.fillStyle = theme.muted;
-    ctx.font = '400 34px system-ui, -apple-system, sans-serif';
+    ctx.font = `400 ${bodyPx}px ${fontMeta.bodyCss}`;
     for (const line of bodyLines) {
-      ctx.fillText(line, padX, cursorY);
-      cursorY += 50;
+      ctx.fillText(line, alignX, cursorY);
+      cursorY += bodyLeading;
     }
   }
 
+  ctx.textAlign = 'left';
   ctx.strokeStyle = theme.border;
   ctx.lineWidth = 2;
   ctx.beginPath();
@@ -551,11 +742,11 @@ async function renderSlideToPngBlob(
   ctx.stroke();
 
   ctx.fillStyle = theme.text;
-  ctx.font = '600 26px system-ui, -apple-system, sans-serif';
+  ctx.font = '600 26px "Plus Jakarta Sans", system-ui, sans-serif';
   ctx.fillText(accountLabel || '@lalumahendra', padX, footerY);
 
   ctx.fillStyle = theme.accent;
-  ctx.font = '600 24px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.font = '600 24px "JetBrains Mono", ui-monospace, monospace';
   const tagWidth = ctx.measureText(rightTag).width;
   ctx.fillText(rightTag, width - padX - tagWidth, footerY);
 
@@ -601,7 +792,6 @@ export function CarouselStudioPreview({
     [projectKey, title]
   );
 
-  // Load persisted photos for this card from browser IndexedDB
   useEffect(() => {
     let active = true;
     setHydratedKey(null);
@@ -620,7 +810,6 @@ export function CarouselStudioPreview({
     };
   }, [effectiveProjectKey]);
 
-  // Save updates to IndexedDB after hydration
   useEffect(() => {
     if (hydratedKey !== effectiveProjectKey) return;
     void savePersistedSlideStudio(effectiveProjectKey, {
@@ -639,7 +828,7 @@ export function CarouselStudioPreview({
   const themeStyle = THEME_STYLES[theme];
 
   const activeConfig: SlideVisualConfig = activeSlide
-    ? slideConfigs[activeSlide.index] || DEFAULT_SLIDE_CONFIG
+    ? { ...DEFAULT_SLIDE_CONFIG, ...(slideConfigs[activeSlide.index] || {}) }
     : DEFAULT_SLIDE_CONFIG;
 
   const attachedCount = slides.filter((s) => Boolean(slideConfigs[s.index]?.imageDataUrl)).length;
@@ -651,7 +840,8 @@ export function CarouselStudioPreview({
     setSlideConfigs((prev) => ({
       ...prev,
       [slideIndex]: {
-        ...(prev[slideIndex] || DEFAULT_SLIDE_CONFIG),
+        ...DEFAULT_SLIDE_CONFIG,
+        ...(prev[slideIndex] || {}),
         ...patch,
       },
     }));
@@ -694,7 +884,8 @@ export function CarouselStudioPreview({
       try {
         const dataUrl = await readImageFileAsOptimizedDataUrl(imageFiles[i]);
         updates[targetSlide.index] = {
-          ...(slideConfigs[targetSlide.index] || DEFAULT_SLIDE_CONFIG),
+          ...DEFAULT_SLIDE_CONFIG,
+          ...(slideConfigs[targetSlide.index] || {}),
           imageDataUrl: dataUrl,
           fileName: imageFiles[i].name,
         };
@@ -712,13 +903,32 @@ export function CarouselStudioPreview({
       const next = { ...prev };
       for (const s of slides) {
         next[s.index] = {
-          ...(next[s.index] || DEFAULT_SLIDE_CONFIG),
+          ...DEFAULT_SLIDE_CONFIG,
+          ...(next[s.index] || {}),
           imageDataUrl: activeConfig.imageDataUrl,
           fileName: activeConfig.fileName,
           layout: activeConfig.layout,
           focus: activeConfig.focus,
           scrimOpacity: activeConfig.scrimOpacity,
           showCleanFooter: activeConfig.showCleanFooter,
+        };
+      }
+      return next;
+    });
+  };
+
+  const handleApplyTypographyToAll = () => {
+    setSlideConfigs((prev) => {
+      const next = { ...prev };
+      for (const s of slides) {
+        next[s.index] = {
+          ...DEFAULT_SLIDE_CONFIG,
+          ...(next[s.index] || {}),
+          textPosition: activeConfig.textPosition,
+          textOffsetPct: activeConfig.textOffsetPct,
+          textAlign: activeConfig.textAlign,
+          fontFamily: activeConfig.fontFamily,
+          fontSizePct: activeConfig.fontSizePct,
         };
       }
       return next;
@@ -841,16 +1051,45 @@ export function CarouselStudioPreview({
         ? 'object-bottom'
         : 'object-center';
 
-  const activeHeadlineLength = activeSlide?.headline.length || 0;
-  const previewHeadlineClass =
-    activeHeadlineLength > 80
-      ? 'text-[13px] leading-snug'
-      : activeHeadlineLength > 52
-        ? 'text-[14px] leading-snug'
-        : 'text-[15px] leading-snug';
+  const activeTextPosition: SlideTextPosition = activeConfig.textPosition || 'bottom';
+  const activeTextOffsetPct = activeConfig.textOffsetPct ?? 0;
+  const activeTextAlign: SlideTextAlign = activeConfig.textAlign || 'left';
+  const activeFontFamily: SlideFontFamily = activeConfig.fontFamily || 'playfair';
+  const activeFontSizePct = activeConfig.fontSizePct ?? 100;
+  const activeFontMeta = FONT_OPTIONS[activeFontFamily];
 
   const hasActivePhoto = Boolean(activeConfig.imageDataUrl);
   const activeLayout = activeConfig.layout;
+  const isSplitActive =
+    hasActivePhoto && (activeLayout === 'split-top' || activeLayout === 'split-bottom');
+
+  const { headlinePx: canvasHeadlinePx, bodyPx: canvasBodyPx } = computeScaledFontPx(
+    activeSlide?.headline || '',
+    activeSlide?.index || 1,
+    isSplitActive,
+    activeFontSizePct
+  );
+
+  // Preview card is 300px wide (exact 1:3.6 ratio to 1080px Canvas export)
+  const previewHeadlinePx = Math.max(10, Math.round((canvasHeadlinePx / 3.6) * 10) / 10);
+  const previewBodyPx = Math.max(8, Math.round((canvasBodyPx / 3.6) * 10) / 10);
+
+  const previewAlignClass =
+    activeTextAlign === 'center'
+      ? 'text-center'
+      : activeTextAlign === 'right'
+        ? 'text-right'
+        : 'text-left';
+
+  const previewJustifyClass =
+    activeTextPosition === 'top'
+      ? 'justify-start pt-2'
+      : activeTextPosition === 'center'
+        ? 'justify-center'
+        : 'justify-end pb-2';
+
+  const showTypographyControls = !(hasActivePhoto && activeLayout === 'clean-poster');
+  const showVerticalPositionControls = !hasActivePhoto || activeLayout === 'full-scrim';
 
   return (
     <div className="border border-stone-200 bg-white" onPaste={handleContainerPaste}>
@@ -864,7 +1103,7 @@ export function CarouselStudioPreview({
               {attachedCount > 0 ? ` · ${attachedCount} Foto Terpasang` : ''})
             </p>
             <p className="text-[11px] text-stone-500">
-              Pasang foto hasil prompt ke tiap slide, atur layout otomatis, dan ekspor PNG 1080×1350 siap upload
+              Pasang foto hasil prompt ke tiap slide, atur posisi teks, font &amp; alignment, lalu ekspor PNG 1080×1350
             </p>
           </div>
         </div>
@@ -1002,10 +1241,10 @@ export function CarouselStudioPreview({
             </div>
           )}
 
-          {/* Preview Canvas + Photo & Slide Controls */}
-          <div className="grid grid-cols-1 md:grid-cols-[270px_1fr] gap-5 items-start">
-            {/* Left Column: Active 4:5 Visual Slide Preview + Download Actions */}
-            <div className="mx-auto w-full max-w-[270px]">
+          {/* Preview Canvas + Controls Grid */}
+          <div className="grid grid-cols-1 lg:grid-cols-[300px_1fr] gap-5 items-start">
+            {/* Left Column: Active 4:5 Visual Slide Preview (300x375 = 1:3.6 of 1080x1350) + Download Actions */}
+            <div className="mx-auto w-full max-w-[300px]">
               <div
                 onDragOver={(e) => {
                   e.preventDefault();
@@ -1025,7 +1264,7 @@ export function CarouselStudioPreview({
                   borderColor: themeStyle.border,
                 }}
               >
-                {/* 3:4 Safe-Zone Overlay Guide positioned cleanly at top center edge (no overlap with header or footer) */}
+                {/* 3:4 Safe-Zone Overlay Guide */}
                 {showSafeZone && (
                   <div
                     aria-hidden="true"
@@ -1051,16 +1290,10 @@ export function CarouselStudioPreview({
                           aria-hidden="true"
                           className="absolute inset-0"
                           style={{
-                            background: `linear-gradient(180deg, rgba(12,10,9,${Math.min(
-                              0.88,
-                              activeConfig.scrimOpacity * 0.92
-                            )}) 0%, rgba(12,10,9,${Math.min(
-                              0.82,
-                              activeConfig.scrimOpacity * 0.68
-                            )}) 42%, rgba(12,10,9,${Math.min(
-                              0.94,
-                              activeConfig.scrimOpacity + 0.24
-                            )}) 100%)`,
+                            background: buildCssScrimGradient(
+                              activeTextPosition,
+                              activeConfig.scrimOpacity
+                            ),
                           }}
                         />
                       )}
@@ -1070,7 +1303,7 @@ export function CarouselStudioPreview({
                           className="absolute inset-x-0 bottom-0 h-20"
                           style={{
                             background:
-                              'linear-gradient(180deg, rgba(12,10,9,0) 0%, rgba(12,10,9,0.72) 100%)',
+                              'linear-gradient(180deg, rgba(12, 10, 9, 0) 0%, rgba(12, 10, 9, 0.72) 100%)',
                           }}
                         />
                       )}
@@ -1079,10 +1312,10 @@ export function CarouselStudioPreview({
 
                 {/* RENDER MODE 1: Clean Poster (Image with baked-in typography) */}
                 {hasActivePhoto && activeLayout === 'clean-poster' ? (
-                  <div className="relative z-10 h-full flex flex-col justify-end px-5 py-6">
+                  <div className="relative z-10 h-full flex flex-col justify-end px-6 py-7">
                     {activeConfig.showCleanFooter && (
                       <div className="flex items-center justify-between text-[10px] text-[#FBF9F5]">
-                        <span className="font-semibold truncate max-w-[140px]">
+                        <span className="font-semibold truncate max-w-[150px]">
                           {targetAccount}
                         </span>
                         {slides.length > 1 && (
@@ -1095,8 +1328,8 @@ export function CarouselStudioPreview({
                   </div>
                 ) : hasActivePhoto &&
                   (activeLayout === 'split-top' || activeLayout === 'split-bottom') ? (
-                  /* RENDER MODE 2: Split Editorial Card (Top or Bottom Photo) */
-                  <div className="relative z-10 h-full flex flex-col justify-between px-4 py-5 gap-2">
+                  /* RENDER MODE 2: Split Editorial Card */
+                  <div className="relative z-10 h-full flex flex-col justify-between px-5 py-6 gap-2">
                     <div className="flex items-center justify-between text-[10px] font-mono shrink-0 pt-1">
                       <span style={{ color: themeStyle.accent }}>
                         {slides.length > 1
@@ -1113,7 +1346,7 @@ export function CarouselStudioPreview({
                     {activeLayout === 'split-top' ? (
                       <>
                         <div
-                          className="w-full h-[52%] shrink-0 overflow-hidden border"
+                          className="w-full h-[50%] shrink-0 overflow-hidden border"
                           style={{ borderColor: themeStyle.border }}
                         >
                           <img
@@ -1122,14 +1355,27 @@ export function CarouselStudioPreview({
                             className={`w-full h-full object-cover ${focusClass}`}
                           />
                         </div>
-                        <div className="flex-1 flex flex-col justify-center min-h-0 overflow-hidden space-y-1">
-                          <h4 className={`font-serif font-bold line-clamp-3 ${previewHeadlineClass}`}>
+                        <div
+                          className={`flex-1 flex flex-col justify-center min-h-0 overflow-hidden space-y-1 ${previewAlignClass}`}
+                        >
+                          <h4
+                            className="font-bold line-clamp-3"
+                            style={{
+                              fontFamily: activeFontMeta.headlineCss,
+                              fontSize: `${previewHeadlinePx}px`,
+                              lineHeight: activeFontMeta.leadingFactor,
+                            }}
+                          >
                             {activeSlide.headline}
                           </h4>
                           {activeSlide.body && (
                             <p
-                              className="text-[10px] leading-snug line-clamp-2"
-                              style={{ color: themeStyle.muted }}
+                              className="leading-snug line-clamp-2"
+                              style={{
+                                color: themeStyle.muted,
+                                fontFamily: activeFontMeta.bodyCss,
+                                fontSize: `${previewBodyPx}px`,
+                              }}
                             >
                               {activeSlide.body}
                             </p>
@@ -1138,21 +1384,34 @@ export function CarouselStudioPreview({
                       </>
                     ) : (
                       <>
-                        <div className="flex-1 flex flex-col justify-center min-h-0 overflow-hidden space-y-1">
-                          <h4 className={`font-serif font-bold line-clamp-3 ${previewHeadlineClass}`}>
+                        <div
+                          className={`flex-1 flex flex-col justify-center min-h-0 overflow-hidden space-y-1 ${previewAlignClass}`}
+                        >
+                          <h4
+                            className="font-bold line-clamp-3"
+                            style={{
+                              fontFamily: activeFontMeta.headlineCss,
+                              fontSize: `${previewHeadlinePx}px`,
+                              lineHeight: activeFontMeta.leadingFactor,
+                            }}
+                          >
                             {activeSlide.headline}
                           </h4>
                           {activeSlide.body && (
                             <p
-                              className="text-[10px] leading-snug line-clamp-2"
-                              style={{ color: themeStyle.muted }}
+                              className="leading-snug line-clamp-2"
+                              style={{
+                                color: themeStyle.muted,
+                                fontFamily: activeFontMeta.bodyCss,
+                                fontSize: `${previewBodyPx}px`,
+                              }}
                             >
                               {activeSlide.body}
                             </p>
                           )}
                         </div>
                         <div
-                          className="w-full h-[50%] shrink-0 overflow-hidden border"
+                          className="w-full h-[49%] shrink-0 overflow-hidden border"
                           style={{ borderColor: themeStyle.border }}
                         >
                           <img
@@ -1168,7 +1427,7 @@ export function CarouselStudioPreview({
                       className="pt-1.5 pb-1 border-t flex items-center justify-between text-[10px] shrink-0"
                       style={{ borderColor: themeStyle.border }}
                     >
-                      <span className="font-semibold truncate max-w-[140px]">{targetAccount}</span>
+                      <span className="font-semibold truncate max-w-[150px]">{targetAccount}</span>
                       <span className="font-mono font-semibold" style={{ color: themeStyle.accent }}>
                         {slides.length <= 1
                           ? '4:5 STUDIO'
@@ -1180,7 +1439,7 @@ export function CarouselStudioPreview({
                   </div>
                 ) : (
                   /* RENDER MODE 3: Full Scrim Photo OR Typographic Editorial Card */
-                  <div className="relative z-10 h-full flex flex-col justify-between px-5 py-6">
+                  <div className="relative z-10 h-full flex flex-col justify-between px-6 py-7">
                     <div
                       className="flex items-center justify-between text-[10px] font-mono pb-2 border-b shrink-0"
                       style={{
@@ -1208,7 +1467,7 @@ export function CarouselStudioPreview({
                         style={{
                           color:
                             hasActivePhoto && activeLayout === 'full-scrim'
-                              ? 'rgba(245,245,244,0.8)'
+                              ? 'rgba(245,245,244,0.82)'
                               : themeStyle.muted,
                         }}
                       >
@@ -1217,28 +1476,43 @@ export function CarouselStudioPreview({
                     </div>
 
                     <div
-                      className={`flex-1 flex flex-col min-h-0 overflow-hidden py-2 space-y-2 ${
-                        hasActivePhoto && activeLayout === 'full-scrim'
-                          ? 'justify-end pb-3'
-                          : 'justify-center'
-                      }`}
+                      className={`flex-1 flex flex-col min-h-0 overflow-hidden py-2 ${previewJustifyClass} ${previewAlignClass}`}
                     >
-                      <h4 className={`font-serif font-bold line-clamp-5 ${previewHeadlineClass}`}>
-                        {activeSlide.headline}
-                      </h4>
-                      {activeSlide.body && (
-                        <p
-                          className="text-[11px] leading-snug line-clamp-4"
+                      <div
+                        className="space-y-2"
+                        style={{
+                          transform:
+                            activeTextOffsetPct !== 0
+                              ? `translateY(${activeTextOffsetPct}%)`
+                              : undefined,
+                        }}
+                      >
+                        <h4
+                          className="font-bold line-clamp-6"
                           style={{
-                            color:
-                              hasActivePhoto && activeLayout === 'full-scrim'
-                                ? 'rgba(245,245,244,0.88)'
-                                : themeStyle.muted,
+                            fontFamily: activeFontMeta.headlineCss,
+                            fontSize: `${previewHeadlinePx}px`,
+                            lineHeight: activeFontMeta.leadingFactor,
                           }}
                         >
-                          {activeSlide.body}
-                        </p>
-                      )}
+                          {activeSlide.headline}
+                        </h4>
+                        {activeSlide.body && (
+                          <p
+                            className="leading-snug line-clamp-5"
+                            style={{
+                              color:
+                                hasActivePhoto && activeLayout === 'full-scrim'
+                                  ? 'rgba(245,245,244,0.9)'
+                                  : themeStyle.muted,
+                              fontFamily: activeFontMeta.bodyCss,
+                              fontSize: `${previewBodyPx}px`,
+                            }}
+                          >
+                            {activeSlide.body}
+                          </p>
+                        )}
+                      </div>
                     </div>
 
                     <div
@@ -1250,7 +1524,7 @@ export function CarouselStudioPreview({
                             : themeStyle.border,
                       }}
                     >
-                      <span className="font-semibold truncate max-w-[140px]">{targetAccount}</span>
+                      <span className="font-semibold truncate max-w-[150px]">{targetAccount}</span>
                       <span
                         className="font-mono font-semibold"
                         style={{
@@ -1272,7 +1546,7 @@ export function CarouselStudioPreview({
               </div>
 
               <p className="mt-1.5 text-[10px] text-stone-500 text-center">
-                Tips: Seret &amp; lepas foto ke preview atau tekan Ctrl+V untuk tempel gambar.
+                Seret &amp; lepas foto ke preview atau tekan Ctrl+V untuk tempel gambar.
               </p>
 
               <div className="mt-2.5 flex flex-col gap-2">
@@ -1305,9 +1579,9 @@ export function CarouselStudioPreview({
               </div>
             </div>
 
-            {/* Right Column: Photo Attachment Controls + Slide Outline Step List */}
+            {/* Right Column: Photo Controls + Typography/Placement Controls + Slide List */}
             <div className="space-y-3">
-              {/* Photo Attachment & Layout Panel for Active Slide */}
+              {/* 1. Photo Attachment & Layout Panel */}
               <div className="p-3.5 bg-[#FBF9F5] border border-stone-200 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
@@ -1473,8 +1747,210 @@ export function CarouselStudioPreview({
                 )}
               </div>
 
-              {/* Slide Outline Step List */}
-              <div className="space-y-2 max-h-[340px] overflow-y-auto pr-1">
+              {/* 2. Typography, Alignment & Safe-Zone Position Panel (Per Slide) */}
+              {showTypographyControls && (
+                <div className="p-3.5 bg-white border border-stone-200 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-stone-600">
+                      Posisi Teks, Alignment &amp; Gaya Font ({activeSlide.label})
+                    </p>
+                    {postMode === 'carousel' && slides.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={handleApplyTypographyToAll}
+                        className="text-[11px] font-medium text-[#1E3A8A] hover:underline cursor-pointer"
+                      >
+                        Terapkan Gaya Teks ke Semua Slide
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Row A: Text Position (Top / Center / Bottom) + Fine Vertical Shift + Text Alignment */}
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    {showVerticalPositionControls && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[11px] font-semibold text-stone-600">
+                          Posisi Teks:
+                        </span>
+                        <div className="inline-flex border border-stone-200 bg-[#FBF9F5]">
+                          {(
+                            [
+                              { id: 'top', label: 'Atas' },
+                              { id: 'center', label: 'Tengah' },
+                              { id: 'bottom', label: 'Bawah' },
+                            ] as const
+                          ).map((pos) => (
+                            <button
+                              key={pos.id}
+                              type="button"
+                              onClick={() =>
+                                updateSlideConfig(activeSlide.index, {
+                                  textPosition: pos.id,
+                                  textOffsetPct: 0,
+                                })
+                              }
+                              className={`px-2.5 py-1 text-[11px] font-medium cursor-pointer transition-colors ${
+                                activeTextPosition === pos.id
+                                  ? 'bg-[#1E3A8A] text-white'
+                                  : 'text-stone-700 hover:bg-stone-100'
+                              }`}
+                            >
+                              {pos.label}
+                            </button>
+                          ))}
+                        </div>
+
+                        <label
+                          className="inline-flex items-center gap-1.5 text-[11px] text-stone-600"
+                          title="Geser halus posisi teks secara vertikal di dalam Safe-Zone 3:4"
+                        >
+                          <span>Geser:</span>
+                          <input
+                            type="range"
+                            min={-18}
+                            max={18}
+                            step={2}
+                            value={activeTextOffsetPct}
+                            onChange={(e) =>
+                              updateSlideConfig(activeSlide.index, {
+                                textOffsetPct: Number(e.target.value),
+                              })
+                            }
+                            className="w-16 accent-[#1E3A8A]"
+                          />
+                          <span className="font-mono tabular-nums w-8">
+                            {activeTextOffsetPct > 0 ? `+${activeTextOffsetPct}` : activeTextOffsetPct}%
+                          </span>
+                        </label>
+                      </div>
+                    )}
+
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[11px] font-semibold text-stone-600">Rata Teks:</span>
+                      <div className="inline-flex border border-stone-200 bg-[#FBF9F5]">
+                        {(
+                          [
+                            { id: 'left', label: 'Rata Kiri', icon: AlignLeft },
+                            { id: 'center', label: 'Rata Tengah', icon: AlignCenter },
+                            { id: 'right', label: 'Rata Kanan', icon: AlignRight },
+                          ] as const
+                        ).map((align) => {
+                          const Icon = align.icon;
+                          const selected = activeTextAlign === align.id;
+                          return (
+                            <button
+                              key={align.id}
+                              type="button"
+                              title={align.label}
+                              aria-label={align.label}
+                              onClick={() =>
+                                updateSlideConfig(activeSlide.index, { textAlign: align.id })
+                              }
+                              className={`p-1.5 cursor-pointer transition-colors ${
+                                selected
+                                  ? 'bg-[#1E3A8A] text-white'
+                                  : 'text-stone-700 hover:bg-stone-100'
+                              }`}
+                            >
+                              <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Row B: Font Family Variations + Per-Slide Font Size */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-stone-100">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] font-semibold text-stone-600 mr-0.5">
+                        Font:
+                      </span>
+                      {(Object.keys(FONT_OPTIONS) as SlideFontFamily[]).map((fk) => {
+                        const f = FONT_OPTIONS[fk];
+                        const selected = activeFontFamily === fk;
+                        return (
+                          <button
+                            key={fk}
+                            type="button"
+                            onClick={() =>
+                              updateSlideConfig(activeSlide.index, { fontFamily: fk })
+                            }
+                            style={{ fontFamily: f.headlineCss }}
+                            className={`px-2 py-1 text-[11px] border cursor-pointer transition-colors ${
+                              selected
+                                ? 'border-[#1E3A8A] bg-[#F4F0E8] text-[#1E3A8A] font-semibold'
+                                : 'border-stone-200 bg-white text-stone-700 hover:border-stone-400'
+                            }`}
+                          >
+                            {f.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] font-semibold text-stone-600">
+                        Ukuran Font:
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateSlideConfig(activeSlide.index, {
+                            fontSizePct: Math.max(75, activeFontSizePct - 5),
+                          })
+                        }
+                        aria-label="Perkecil font slide ini"
+                        className="w-6 h-6 flex items-center justify-center border border-stone-300 text-xs font-semibold text-stone-700 hover:bg-stone-100 cursor-pointer"
+                      >
+                        -
+                      </button>
+                      <input
+                        type="range"
+                        min={75}
+                        max={145}
+                        step={5}
+                        value={activeFontSizePct}
+                        onChange={(e) =>
+                          updateSlideConfig(activeSlide.index, {
+                            fontSizePct: Number(e.target.value),
+                          })
+                        }
+                        className="w-20 accent-[#1E3A8A]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateSlideConfig(activeSlide.index, {
+                            fontSizePct: Math.min(145, activeFontSizePct + 5),
+                          })
+                        }
+                        aria-label="Perbesar font slide ini"
+                        className="w-6 h-6 flex items-center justify-center border border-stone-300 text-xs font-semibold text-stone-700 hover:bg-stone-100 cursor-pointer"
+                      >
+                        +
+                      </button>
+                      <span className="text-[11px] font-mono tabular-nums text-stone-700 w-9">
+                        {activeFontSizePct}%
+                      </span>
+                      {activeFontSizePct !== 100 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateSlideConfig(activeSlide.index, { fontSizePct: 100 })
+                          }
+                          className="text-[10px] text-stone-500 hover:text-stone-900 underline cursor-pointer"
+                        >
+                          Reset
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* 3. Slide Outline Step List */}
+              <div className="space-y-2 max-h-[300px] overflow-y-auto pr-1">
                 {slides.map((s, idx) => {
                   const isSelected = idx === safeSelectedIdx;
                   const rowConfig = slideConfigs[s.index];
@@ -1513,6 +1989,9 @@ export function CarouselStudioPreview({
                         <div className="flex items-center justify-between gap-2 mb-0.5">
                           <span className="text-[11px] font-mono font-semibold text-[#1E3A8A]">
                             {postMode === 'single' ? 'Foto Tunggal 4:5' : s.label}
+                            {rowConfig?.fontSizePct && rowConfig.fontSizePct !== 100
+                              ? ` · Font ${rowConfig.fontSizePct}%`
+                              : ''}
                           </span>
                           <div className="flex items-center gap-2">
                             <button
