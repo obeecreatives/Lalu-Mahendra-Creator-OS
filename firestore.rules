@@ -97,6 +97,44 @@ service cloud.firestore {
       data.updatedAt is timestamp;
     }
 
+    function isValidTeleprompterRemote(data, workspaceId) {
+      return data.keys().hasAll([
+        'workspaceId', 'ownerId', 'activeItemId', 'activeItemTitle',
+        'queueIndex', 'queueTotal', 'isPlaying', 'speed', 'fontSize',
+        'textAlign', 'mirrorX', 'useCountdown', 'cleanMode',
+        'commandSeq', 'commandType', 'updatedByDevice', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'workspaceId', 'ownerId', 'activeItemId', 'activeItemTitle',
+        'queueIndex', 'queueTotal', 'isPlaying', 'speed', 'fontSize',
+        'textAlign', 'mirrorX', 'useCountdown', 'cleanMode',
+        'commandSeq', 'commandType', 'updatedByDevice', 'updatedAt'
+      ]) &&
+      isValidId(data.workspaceId) &&
+      data.workspaceId == workspaceId &&
+      isValidId(data.ownerId) &&
+      data.ownerId == workspaceId &&
+      data.activeItemId is string && data.activeItemId.size() <= 128 &&
+      data.activeItemTitle is string && data.activeItemTitle.size() <= 200 &&
+      (data.queueIndex is int || data.queueIndex is float) && data.queueIndex >= 0 && data.queueIndex <= 500 &&
+      (data.queueTotal is int || data.queueTotal is float) && data.queueTotal >= 0 && data.queueTotal <= 500 &&
+      data.isPlaying is bool &&
+      (data.speed is int || data.speed is float) && data.speed >= 0.4 && data.speed <= 5.0 &&
+      (data.fontSize is int || data.fontSize is float) && data.fontSize >= 24 && data.fontSize <= 80 &&
+      data.textAlign in ['left', 'center', 'right', 'justify'] &&
+      data.mirrorX is bool &&
+      data.useCountdown is bool &&
+      data.cleanMode is bool &&
+      (data.commandSeq is int || data.commandSeq is float) && data.commandSeq >= 0 &&
+      data.commandType in [
+        'none', 'toggle-play', 'play', 'pause', 'reset',
+        'nudge-back', 'nudge-forward', 'jump-hook', 'jump-body',
+        'jump-cta', 'prev-script', 'next-script', 'mark-recorded'
+      ] &&
+      data.updatedByDevice is string && data.updatedByDevice.size() >= 1 && data.updatedByDevice.size() <= 64 &&
+      data.updatedAt is timestamp;
+    }
+
     function isValidContentItem(data) {
       return data.keys().hasAll([
         'ownerId', 'sharedEmails', 'lastEditedBy', 'title', 'pillar', 'targetAccount', 'format', 'stage',
@@ -317,6 +355,38 @@ service cloud.firestore {
           isValidId(memberId) &&
           existing().ownerId == request.auth.uid &&
           get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerId == request.auth.uid;
+      }
+
+      match /teleprompterRemote/{remoteId} {
+        allow get: if isSignedIn() && isValidId(workspaceId) && isValidId(remoteId) && (
+          workspaceId == request.auth.uid ||
+          isWorkspaceAssistant(workspaceId)
+        );
+        allow list: if false;
+        allow create: if isSignedIn() &&
+          isValidId(workspaceId) &&
+          isValidId(remoteId) &&
+          (workspaceId == request.auth.uid || isWorkspaceAssistant(workspaceId)) &&
+          isValidTeleprompterRemote(incoming(), workspaceId) &&
+          incoming().updatedAt == request.time;
+        allow update: if isSignedIn() &&
+          isValidId(workspaceId) &&
+          isValidId(remoteId) &&
+          (workspaceId == request.auth.uid || isWorkspaceAssistant(workspaceId)) &&
+          isValidTeleprompterRemote(incoming(), workspaceId) &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'activeItemId', 'activeItemTitle', 'queueIndex', 'queueTotal',
+            'isPlaying', 'speed', 'fontSize', 'textAlign', 'mirrorX',
+            'useCountdown', 'cleanMode', 'commandSeq', 'commandType',
+            'updatedByDevice', 'updatedAt'
+          ]);
+        allow delete: if isSignedIn() &&
+          isValidId(workspaceId) &&
+          isValidId(remoteId) &&
+          workspaceId == request.auth.uid;
       }
     }
 

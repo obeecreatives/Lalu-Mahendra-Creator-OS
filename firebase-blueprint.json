@@ -416,6 +416,77 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "TeleprompterRemote": {
+      "title": "TeleprompterRemote",
+      "description": "Real-time two-device teleprompter synchronization state (Tablet Reader + Handheld Phone Remote Controller).",
+      "type": "object",
+      "properties": {
+        "workspaceId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "activeItemId": { "type": "string", "maxLength": 128 },
+        "activeItemTitle": { "type": "string", "maxLength": 200 },
+        "queueIndex": { "type": "number" },
+        "queueTotal": { "type": "number" },
+        "isPlaying": { "type": "boolean" },
+        "speed": { "type": "number" },
+        "fontSize": { "type": "number" },
+        "textAlign": {
+          "type": "string",
+          "enum": ["left", "center", "right", "justify"]
+        },
+        "mirrorX": { "type": "boolean" },
+        "useCountdown": { "type": "boolean" },
+        "cleanMode": { "type": "boolean" },
+        "commandSeq": { "type": "number" },
+        "commandType": {
+          "type": "string",
+          "enum": [
+            "none",
+            "toggle-play",
+            "play",
+            "pause",
+            "reset",
+            "nudge-back",
+            "nudge-forward",
+            "jump-hook",
+            "jump-body",
+            "jump-cta",
+            "prev-script",
+            "next-script",
+            "mark-recorded"
+          ]
+        },
+        "updatedByDevice": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "workspaceId",
+        "ownerId",
+        "activeItemId",
+        "activeItemTitle",
+        "queueIndex",
+        "queueTotal",
+        "isPlaying",
+        "speed",
+        "fontSize",
+        "textAlign",
+        "mirrorX",
+        "useCountdown",
+        "cleanMode",
+        "commandSeq",
+        "commandType",
+        "updatedByDevice",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -442,6 +513,10 @@
     "/portfolioAssets/{assetId}": {
       "schema": { "$ref": "#/entities/PortfolioAsset" },
       "description": "Existing @obeephotography and @obeecreatives showcase works tracked for Reels recycling."
+    },
+    "/workspaces/{workspaceId}/teleprompterRemote/{remoteId}": {
+      "schema": { "$ref": "#/entities/TeleprompterRemote" },
+      "description": "Real-time teleprompter remote control sync document per creator workspace."
     }
   }
 }

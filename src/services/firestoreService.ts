@@ -22,6 +22,7 @@ import {
   type ContentItem,
   type PortfolioAsset,
   type StrategyPhase,
+  type TeleprompterRemoteState,
   type UserProfile,
   type WeeklySnapshot,
   type Workspace,
@@ -1027,3 +1028,62 @@ export async function markPortfolioAssetRecycled(
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
+
+export function subscribeTeleprompterRemote(
+  workspaceId: string,
+  onData: (state: TeleprompterRemoteState | null) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const path = `workspaces/${workspaceId}/teleprompterRemote/live`;
+  const ref = doc(db, 'workspaces', workspaceId, 'teleprompterRemote', 'live');
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (!snap.exists()) {
+        onData(null);
+        return;
+      }
+      onData(snap.data() as TeleprompterRemoteState);
+    },
+    (error) => {
+      if (onError) {
+        onError(error);
+        return;
+      }
+      handleFirestoreError(error, OperationType.GET, path);
+    }
+  );
+}
+
+export async function saveTeleprompterRemoteState(
+  workspaceId: string,
+  input: Omit<TeleprompterRemoteState, 'workspaceId' | 'ownerId' | 'updatedAt'>
+): Promise<void> {
+  const path = `workspaces/${workspaceId}/teleprompterRemote/live`;
+  const ref = doc(db, 'workspaces', workspaceId, 'teleprompterRemote', 'live');
+  try {
+    const cleanPayload: Record<string, unknown> = {
+      workspaceId: clampStr(workspaceId, 128),
+      ownerId: clampStr(workspaceId, 128),
+      activeItemId: clampStr(input.activeItemId, 128),
+      activeItemTitle: clampStr(input.activeItemTitle, 200),
+      queueIndex: clampNum(Math.round(input.queueIndex), 0, 500),
+      queueTotal: clampNum(Math.round(input.queueTotal), 0, 500),
+      isPlaying: Boolean(input.isPlaying),
+      speed: Number(clampNum(input.speed, 0.4, 5.0).toFixed(1)),
+      fontSize: clampNum(Math.round(input.fontSize), 24, 80),
+      textAlign: input.textAlign,
+      mirrorX: Boolean(input.mirrorX),
+      useCountdown: Boolean(input.useCountdown),
+      cleanMode: Boolean(input.cleanMode),
+      commandSeq: clampNum(Math.round(input.commandSeq), 0, 100000000),
+      commandType: input.commandType,
+      updatedByDevice: clampStr(input.updatedByDevice, 64) || 'device',
+      updatedAt: serverTimestamp(),
+    };
+    await setDoc(ref, cleanPayload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+

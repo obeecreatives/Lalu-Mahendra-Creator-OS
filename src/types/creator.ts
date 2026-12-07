@@ -265,3 +265,41 @@ export function evaluatePostPerformance(item: ContentItem): {
       'Retensi cukup sehat. Pada episode berikutnya, pertajam argumen atau tambahkan rangkuman framework di layar agar Share & Save Rate menembus >= 15/1K.',
   };
 }
+
+export type TeleprompterTextAlign = 'left' | 'center' | 'right' | 'justify';
+
+export type TeleprompterRemoteCommand =
+  | 'none'
+  | 'toggle-play'
+  | 'play'
+  | 'pause'
+  | 'reset'
+  | 'nudge-back'
+  | 'nudge-forward'
+  | 'jump-hook'
+  | 'jump-body'
+  | 'jump-cta'
+  | 'prev-script'
+  | 'next-script'
+  | 'mark-recorded';
+
+export interface TeleprompterRemoteState {
+  workspaceId: string;
+  ownerId: string;
+  activeItemId: string;
+  activeItemTitle: string;
+  queueIndex: number;
+  queueTotal: number;
+  isPlaying: boolean;
+  speed: number;
+  fontSize: number;
+  textAlign: TeleprompterTextAlign;
+  mirrorX: boolean;
+  useCountdown: boolean;
+  cleanMode: boolean;
+  commandSeq: number;
+  commandType: TeleprompterRemoteCommand;
+  updatedByDevice: string;
+  updatedAt?: unknown;
+}
+

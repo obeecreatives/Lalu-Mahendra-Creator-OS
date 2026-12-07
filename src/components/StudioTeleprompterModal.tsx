@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import QRCode from 'qrcode';
 import {
   AlignCenter,
   AlignJustify,
@@ -9,7 +10,10 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Copy,
   Download,
+  Eye,
+  EyeOff,
   FlipHorizontal2,
   Loader2,
   Minus,
@@ -19,11 +23,22 @@ import {
   Play,
   Plus,
   RotateCcw,
+  Smartphone,
   Square,
   Tablet,
+  Wifi,
   X,
 } from 'lucide-react';
-import { PILLAR_META, type ContentItem, type ContentStage } from '../types/creator';
+import {
+  saveTeleprompterRemoteState,
+  subscribeTeleprompterRemote,
+} from '../services/firestoreService';
+import {
+  PILLAR_META,
+  type ContentItem,
+  type ContentStage,
+  type TeleprompterRemoteState,
+} from '../types/creator';
 
 type ColumnWidthPreset = 'tablet' | 'balanced' | 'monitor';
 type ScriptTextAlign = 'left' | 'center' | 'right' | 'justify';
@@ -38,7 +53,9 @@ interface StudioTeleprompterModalProps {
   isOpen: boolean;
   queue: ContentItem[];
   initialItemId: string;
+  workspaceId?: string;
   onClose: () => void;
+  onOpenRemoteController?: () => void;
   onChangeStage?: (itemId: string, nextStage: ContentStage) => Promise<void>;
   onSaveScript?: (item: ContentItem, patch: ScriptPatch) => Promise<void>;
 }
@@ -158,7 +175,9 @@ export function StudioTeleprompterModal({
   isOpen,
   queue,
   initialItemId,
+  workspaceId,
   onClose,
+  onOpenRemoteController,
   onChangeStage,
   onSaveScript,
 }: StudioTeleprompterModalProps) {
@@ -194,10 +213,25 @@ export function StudioTeleprompterModal({
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [recordedUrl, setRecordedUrl] = useState<string | null>(null);
 
+  // Clean reader mode & Remote HP Pairing state
+  const [cleanMode, setCleanMode] = useState(false);
+  const [remoteModalOpen, setRemoteModalOpen] = useState(false);
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [copiedRemoteLink, setCopiedRemoteLink] = useState(false);
+  const [remoteSyncActive, setRemoteSyncActive] = useState(false);
+
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const hookSectionRef = useRef<HTMLElement | null>(null);
+  const bodySectionRef = useRef<HTMLElement | null>(null);
+  const ctaSectionRef = useRef<HTMLElement | null>(null);
   const scrollPosRef = useRef(0);
   const lastFrameRef = useRef<number | null>(null);
   const rafRef = useRef<number | null>(null);
+
+  const tabletDeviceIdRef = useRef(
+    `tablet-${Math.random().toString(36).slice(2, 8)}`
+  );
+  const remoteCommandSeqRef = useRef(0);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -258,6 +292,94 @@ export function StudioTeleprompterModal({
       ...override,
     };
   }, [rawActiveItem, scriptOverrides]);
+
+  const remoteShareUrl = useMemo(() => {
+    if (typeof window === 'undefined') return '';
+    const base = window.location.origin;
+    return workspaceId
+      ? `${base}/?remote=teleprompter&ws=${encodeURIComponent(workspaceId)}`
+      : `${base}/?remote=teleprompter`;
+  }, [workspaceId]);
+
+  useEffect(() => {
+    if (!remoteModalOpen || !remoteShareUrl) return;
+    let active = true;
+    void QRCode.toDataURL(remoteShareUrl, {
+      width: 240,
+      margin: 2,
+      color: { dark: '#1C1917', light: '#FFFFFF' },
+    })
+      .then((url) => {
+        if (active) setQrDataUrl(url);
+      })
+      .catch(() => {
+        if (active) setQrDataUrl(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [remoteModalOpen, remoteShareUrl]);
+
+  const latestSyncStateRef = useRef({
+    activeItemId: '',
+    activeItemTitle: '',
+    activeIndex: 0,
+    queueLength: 0,
+    isPlaying: false,
+    speed: 1.8,
+    fontSize: 44,
+    textAlign: 'left' as ScriptTextAlign,
+    mirrorX: false,
+    useCountdown: true,
+    cleanMode: false,
+  });
+
+  latestSyncStateRef.current = {
+    activeItemId: activeItem?.id || '',
+    activeItemTitle: activeItem?.title || '',
+    activeIndex,
+    queueLength: queue.length,
+    isPlaying,
+    speed,
+    fontSize,
+    textAlign,
+    mirrorX,
+    useCountdown,
+    cleanMode,
+  };
+
+  const pushTabletStateToRemote = useCallback(
+    (
+      overrides?: Partial<
+        Omit<
+          TeleprompterRemoteState,
+          'workspaceId' | 'ownerId' | 'updatedAt' | 'commandSeq' | 'commandType' | 'updatedByDevice'
+        >
+      >
+    ) => {
+      if (!workspaceId) return;
+      const s = latestSyncStateRef.current;
+      void saveTeleprompterRemoteState(workspaceId, {
+        activeItemId: overrides?.activeItemId ?? s.activeItemId,
+        activeItemTitle: overrides?.activeItemTitle ?? s.activeItemTitle,
+        queueIndex: overrides?.queueIndex ?? s.activeIndex,
+        queueTotal: overrides?.queueTotal ?? s.queueLength,
+        isPlaying: overrides?.isPlaying ?? s.isPlaying,
+        speed: overrides?.speed ?? s.speed,
+        fontSize: overrides?.fontSize ?? s.fontSize,
+        textAlign: overrides?.textAlign ?? s.textAlign,
+        mirrorX: overrides?.mirrorX ?? s.mirrorX,
+        useCountdown: overrides?.useCountdown ?? s.useCountdown,
+        cleanMode: overrides?.cleanMode ?? s.cleanMode,
+        commandSeq: remoteCommandSeqRef.current,
+        commandType: 'none',
+        updatedByDevice: tabletDeviceIdRef.current,
+      }).catch(() => {
+        // Ignore transient offline sync issues during studio read
+      });
+    },
+    [workspaceId]
+  );
 
   // Reset scroll position & editor when switching scripts
   useEffect(() => {
@@ -392,13 +514,14 @@ export function StudioTeleprompterModal({
     if (countdown <= 0) {
       setCountdown(null);
       setIsPlaying(true);
+      pushTabletStateToRemote({ isPlaying: true });
       return;
     }
     const timer = window.setTimeout(() => {
       setCountdown((c) => (c !== null ? c - 1 : null));
     }, 850);
     return () => window.clearTimeout(timer);
-  }, [countdown]);
+  }, [countdown, pushTabletStateToRemote]);
 
   // Smooth RAF auto-scroll loop
   useEffect(() => {
@@ -422,6 +545,7 @@ export function StudioTeleprompterModal({
           container.scrollTop = maxScroll;
           scrollPosRef.current = maxScroll;
           setIsPlaying(false);
+          pushTabletStateToRemote({ isPlaying: false });
           return;
         }
         container.scrollTop = scrollPosRef.current;
@@ -440,35 +564,50 @@ export function StudioTeleprompterModal({
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
       lastFrameRef.current = null;
     };
-  }, [isOpen, isPlaying, isEditingScript, speed, fontSize]);
+  }, [isOpen, isPlaying, isEditingScript, speed, fontSize, pushTabletStateToRemote]);
 
-  const adjustSpeed = useCallback((delta: number) => {
-    setSpeed((prev) => {
-      const next = Number((prev + delta).toFixed(1));
-      return Math.min(5.0, Math.max(0.4, next));
-    });
-  }, []);
+  const adjustSpeed = useCallback(
+    (delta: number) => {
+      setSpeed((prev) => {
+        const next = Math.min(5.0, Math.max(0.4, Number((prev + delta).toFixed(1))));
+        pushTabletStateToRemote({ speed: next });
+        return next;
+      });
+    },
+    [pushTabletStateToRemote]
+  );
 
-  const adjustFontSize = useCallback((delta: number) => {
-    setFontSize((prev) => Math.min(80, Math.max(24, prev + delta)));
-  }, []);
+  const adjustFontSize = useCallback(
+    (delta: number) => {
+      setFontSize((prev) => {
+        const next = Math.min(80, Math.max(24, prev + delta));
+        pushTabletStateToRemote({ fontSize: next });
+        return next;
+      });
+    },
+    [pushTabletStateToRemote]
+  );
 
   const handleTogglePlay = useCallback(() => {
     if (isEditingScript) return;
     if (countdown !== null) {
       setCountdown(null);
+      pushTabletStateToRemote({ isPlaying: false });
       return;
     }
     if (isPlaying) {
       setIsPlaying(false);
+      pushTabletStateToRemote({ isPlaying: false });
       return;
     }
     if (useCountdown) {
       setCountdown(3);
+      pushTabletStateToRemote({ isPlaying: true });
     } else {
       setIsPlaying(true);
+      pushTabletStateToRemote({ isPlaying: true });
     }
-  }, [isEditingScript, countdown, isPlaying, useCountdown]);
+  }, [isEditingScript, countdown, isPlaying, useCountdown, pushTabletStateToRemote]);
 
   const handleResetScroll = useCallback(() => {
     setIsPlaying(false);
@@ -477,7 +616,8 @@ export function StudioTeleprompterModal({
     if (scrollContainerRef.current) {
       scrollContainerRef.current.scrollTo({ top: 0, behavior: 'smooth' });
     }
-  }, []);
+    pushTabletStateToRemote({ isPlaying: false });
+  }, [pushTabletStateToRemote]);
 
   const handleOpenScriptEditor = () => {
     if (!activeItem) return;
@@ -604,7 +744,7 @@ export function StudioTeleprompterModal({
     setIsRecording(true);
   };
 
-  const handleMarkRecorded = async () => {
+  const handleMarkRecorded = useCallback(async () => {
     if (!activeItem || !onChangeStage || activeItem.id.startsWith('draft-')) return;
     setMarkingStage(true);
     try {
@@ -616,7 +756,137 @@ export function StudioTeleprompterModal({
     } finally {
       setMarkingStage(false);
     }
-  };
+  }, [activeItem, onChangeStage, activeIndex, queue.length]);
+
+  const markRecordedRef = useRef(handleMarkRecorded);
+  markRecordedRef.current = handleMarkRecorded;
+
+  // Publish active script identity when Teleprompter opens or switches episode
+  useEffect(() => {
+    if (!isOpen || !workspaceId || !activeItem) return;
+    pushTabletStateToRemote({
+      activeItemId: activeItem.id,
+      activeItemTitle: activeItem.title,
+      queueIndex: activeIndex,
+      queueTotal: queue.length,
+      isPlaying: false,
+    });
+  }, [isOpen, workspaceId, activeItem, activeIndex, queue.length, pushTabletStateToRemote]);
+
+  // Subscribe to incoming commands from handheld Remote Controller (zero echo / zero loop)
+  useEffect(() => {
+    if (!isOpen || !workspaceId) return;
+    const unsubscribe = subscribeTeleprompterRemote(
+      workspaceId,
+      (remoteState) => {
+        if (!remoteState) return;
+        setRemoteSyncActive(true);
+        if (remoteState.updatedByDevice === tabletDeviceIdRef.current) return;
+
+        setSpeed(remoteState.speed);
+        setFontSize(remoteState.fontSize);
+        setTextAlign(remoteState.textAlign);
+        setMirrorX(remoteState.mirrorX);
+        setUseCountdown(remoteState.useCountdown);
+        setCleanMode(remoteState.cleanMode);
+
+        if (remoteState.commandSeq > remoteCommandSeqRef.current) {
+          remoteCommandSeqRef.current = remoteState.commandSeq;
+
+          const scrollSectionIntoEyeBand = (sectionEl: HTMLElement | null) => {
+            const container = scrollContainerRef.current;
+            if (!container || !sectionEl) return;
+            const targetTop = Math.max(
+              0,
+              sectionEl.offsetTop - Math.round(container.clientHeight * 0.22)
+            );
+            scrollPosRef.current = targetTop;
+            container.scrollTo({ top: targetTop, behavior: 'smooth' });
+          };
+
+          switch (remoteState.commandType) {
+            case 'play':
+              if (remoteState.useCountdown) {
+                setCountdown(3);
+              } else {
+                setCountdown(null);
+                setIsPlaying(true);
+              }
+              break;
+            case 'pause':
+              setCountdown(null);
+              setIsPlaying(false);
+              break;
+            case 'toggle-play':
+              if (latestSyncStateRef.current.isPlaying) {
+                setCountdown(null);
+                setIsPlaying(false);
+              } else if (remoteState.useCountdown) {
+                setCountdown(3);
+              } else {
+                setIsPlaying(true);
+              }
+              break;
+            case 'reset':
+              setIsPlaying(false);
+              setCountdown(null);
+              scrollPosRef.current = 0;
+              scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+              break;
+            case 'nudge-back': {
+              const container = scrollContainerRef.current;
+              if (container) {
+                const delta = Math.round(remoteState.speed * 32 * 4);
+                const nextTop = Math.max(0, container.scrollTop - delta);
+                scrollPosRef.current = nextTop;
+                container.scrollTo({ top: nextTop, behavior: 'smooth' });
+              }
+              break;
+            }
+            case 'nudge-forward': {
+              const container = scrollContainerRef.current;
+              if (container) {
+                const delta = Math.round(remoteState.speed * 32 * 4);
+                const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
+                const nextTop = Math.min(maxScroll, container.scrollTop + delta);
+                scrollPosRef.current = nextTop;
+                container.scrollTo({ top: nextTop, behavior: 'smooth' });
+              }
+              break;
+            }
+            case 'jump-hook':
+              scrollSectionIntoEyeBand(hookSectionRef.current);
+              break;
+            case 'jump-body':
+              scrollSectionIntoEyeBand(bodySectionRef.current);
+              break;
+            case 'jump-cta':
+              scrollSectionIntoEyeBand(ctaSectionRef.current);
+              break;
+            case 'prev-script':
+              setIsPlaying(false);
+              setCountdown(null);
+              setActiveIndex((i) => Math.max(0, i - 1));
+              break;
+            case 'next-script':
+              setIsPlaying(false);
+              setCountdown(null);
+              setActiveIndex((i) => Math.min(queueRef.current.length - 1, i + 1));
+              break;
+            case 'mark-recorded':
+              void markRecordedRef.current();
+              break;
+            default:
+              break;
+          }
+        }
+      },
+      () => {
+        setRemoteSyncActive(false);
+      }
+    );
+    return unsubscribe;
+  }, [isOpen, workspaceId]);
 
   const wordStats = useMemo(() => {
     if (!activeItem) return { words: 0, timeLabel: '~0d' };
@@ -671,9 +941,31 @@ export function StudioTeleprompterModal({
         </div>
       )}
 
+      {/* Floating Un-hide Controls Button when Clean Reader Mode is active */}
+      {cleanMode && (
+        <div className="fixed top-3 right-3 z-40 flex items-center gap-2">
+          <span className="px-2.5 py-1 bg-stone-900/80 border border-stone-700 text-[11px] font-mono text-emerald-300 flex items-center gap-1.5">
+            <Wifi className="w-3 h-3" aria-hidden="true" />
+            <span>{isPlaying ? 'Gulir Aktif' : 'Jeda'}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setCleanMode(false);
+              pushTabletStateToRemote({ cleanMode: false });
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-stone-900/90 text-stone-100 border border-stone-600 hover:bg-stone-800 cursor-pointer"
+          >
+            <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Tampilkan Kontrol</span>
+          </button>
+        </div>
+      )}
+
       {/* Top Studio Control Bar */}
+      {!cleanMode && (
       <header className="relative z-20 px-3 sm:px-5 py-2.5 bg-[#161412]/95 border-b border-stone-800 flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2 min-w-0 max-w-full lg:max-w-[44%]">
+        <div className="flex items-center gap-2 min-w-0 max-w-full lg:max-w-[38%]">
           <button
             type="button"
             onClick={handleOpenScriptEditor}
@@ -723,7 +1015,10 @@ export function StudioTeleprompterModal({
                 <button
                   key={opt.id}
                   type="button"
-                  onClick={() => setTextAlign(opt.id)}
+                  onClick={() => {
+                    setTextAlign(opt.id);
+                    pushTabletStateToRemote({ textAlign: opt.id });
+                  }}
                   title={opt.label}
                   aria-label={opt.label}
                   aria-pressed={active}
@@ -784,7 +1079,13 @@ export function StudioTeleprompterModal({
           {/* Mirror Mode for Glass Teleprompter Rig */}
           <button
             type="button"
-            onClick={() => setMirrorX((v) => !v)}
+            onClick={() => {
+              setMirrorX((v) => {
+                const next = !v;
+                pushTabletStateToRemote({ mirrorX: next });
+                return next;
+              });
+            }}
             title="Balik horizontal untuk kaca teleprompter studio (Tombol M)"
             className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs border cursor-pointer min-h-[36px] ${
               mirrorX
@@ -795,6 +1096,37 @@ export function StudioTeleprompterModal({
             <FlipHorizontal2 className="w-3.5 h-3.5" aria-hidden="true" />
             <span className="hidden sm:inline">Mirror</span>
           </button>
+
+          {/* Clean Reader Mode (Hide Toolbars on Tablet) */}
+          <button
+            type="button"
+            onClick={() => {
+              setCleanMode(true);
+              pushTabletStateToRemote({ cleanMode: true });
+            }}
+            title="Sembunyikan semua tombol agar area baca di bawah kamera maksimal"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs border bg-stone-900 text-stone-200 border-stone-700 hover:bg-stone-800 cursor-pointer min-h-[36px]"
+          >
+            <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
+            <span className="hidden xl:inline">Layar Bersih</span>
+          </button>
+
+          {/* Remote HP Pairing Button */}
+          {workspaceId && (
+            <button
+              type="button"
+              onClick={() => setRemoteModalOpen(true)}
+              title="Kendalikan Teleprompter ini dari HP lain saat syuting sendiri"
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold border cursor-pointer min-h-[36px] ${
+                remoteSyncActive
+                  ? 'bg-[#1E3A8A] text-white border-blue-500'
+                  : 'bg-stone-900 text-sky-300 border-stone-700 hover:bg-stone-800'
+              }`}
+            >
+              <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Remote HP</span>
+            </button>
+          )}
 
           {/* Optional 1-Phone Front Camera */}
           <button
@@ -825,6 +1157,88 @@ export function StudioTeleprompterModal({
           </button>
         </div>
       </header>
+      )}
+
+      {/* Remote Pairing QR Modal */}
+      {remoteModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-[#161412] border border-stone-700 p-5 space-y-4 select-text">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-[11px] font-mono uppercase tracking-wider text-amber-400">
+                  Syuting Solo · Sinkronisasi Real-Time
+                </p>
+                <h3 className="text-base font-semibold text-white">
+                  Kendalikan Teleprompter dari HP
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRemoteModalOpen(false)}
+                aria-label="Tutup panduan remote"
+                className="p-1.5 text-stone-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <p className="text-xs text-stone-300 leading-relaxed">
+              Scan QR Code di bawah dengan HP Anda (atau buka aplikasi ini di HP dengan akun Google yang sama), lalu tekan tombol <strong>Play, Mundur 4 dtk, Speed, Font, atau Pindah Episode</strong> langsung dari kursi Anda.
+            </p>
+
+            {qrDataUrl && (
+              <div className="flex flex-col items-center gap-2 p-4 bg-white">
+                <img
+                  src={qrDataUrl}
+                  alt="QR Code Remote Teleprompter"
+                  className="w-44 h-44"
+                />
+                <span className="text-[11px] font-mono text-stone-600">
+                  Scan dengan kamera HP untuk membuka Remote
+                </span>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  void navigator.clipboard.writeText(remoteShareUrl);
+                  setCopiedRemoteLink(true);
+                  window.setTimeout(() => setCopiedRemoteLink(false), 2000);
+                }}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-semibold bg-[#1E3A8A] text-white hover:bg-[#172D6B] cursor-pointer"
+              >
+                {copiedRemoteLink ? (
+                  <>
+                    <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Link Remote Tersalin</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Salin Link Remote</span>
+                  </>
+                )}
+              </button>
+
+              {onOpenRemoteController && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRemoteModalOpen(false);
+                    onOpenRemoteController();
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-medium bg-stone-900 text-stone-200 border border-stone-700 hover:bg-stone-800 cursor-pointer"
+                >
+                  <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Ubah Layar Ini Jadi Remote</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Camera Recording / Permission Notice Strip */}
       {(cameraEnabled || cameraError || recordedUrl) && (
@@ -1043,7 +1457,7 @@ export function StudioTeleprompterModal({
             }}
           >
             {/* Segment 1: 0-3s Hook */}
-            <section className="space-y-2">
+            <section ref={hookSectionRef} className="space-y-2">
               <div
                 className={`text-xs font-mono uppercase tracking-widest text-amber-400 ${HEADER_ALIGN_CLASS[textAlign]}`}
               >
@@ -1058,7 +1472,7 @@ export function StudioTeleprompterModal({
             </section>
 
             {/* Segment 2: 3-35s Body */}
-            <section className="space-y-2 pt-4 border-t border-stone-800/80">
+            <section ref={bodySectionRef} className="space-y-2 pt-4 border-t border-stone-800/80">
               <div
                 className={`text-xs font-mono uppercase tracking-widest text-stone-400 ${HEADER_ALIGN_CLASS[textAlign]}`}
               >
@@ -1073,7 +1487,7 @@ export function StudioTeleprompterModal({
             </section>
 
             {/* Segment 3: 15s CTA */}
-            <section className="space-y-2 pt-4 border-t border-stone-800/80">
+            <section ref={ctaSectionRef} className="space-y-2 pt-4 border-t border-stone-800/80">
               <div
                 className={`text-xs font-mono uppercase tracking-widest text-sky-400 ${HEADER_ALIGN_CLASS[textAlign]}`}
               >
@@ -1095,6 +1509,7 @@ export function StudioTeleprompterModal({
       </div>
 
       {/* Bottom Studio Control Deck */}
+      {!cleanMode && (
       <footer className="relative z-20 px-3 sm:px-5 py-3 bg-[#161412]/95 border-t border-stone-800 pb-safe">
         <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
           {/* Play / Pause / Reset + Countdown */}
@@ -1133,7 +1548,13 @@ export function StudioTeleprompterModal({
 
             <button
               type="button"
-              onClick={() => setUseCountdown((v) => !v)}
+              onClick={() => {
+                setUseCountdown((v) => {
+                  const next = !v;
+                  pushTabletStateToRemote({ useCountdown: next });
+                  return next;
+                });
+              }}
               title="Hitung mundur 3-2-1 sebelum mulai gulir"
               aria-pressed={useCountdown}
               className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-2 text-xs border cursor-pointer min-h-[40px] ${
@@ -1253,6 +1674,7 @@ export function StudioTeleprompterModal({
           </div>
         </div>
       </footer>
+      )}
     </div>
   );
 }

@@ -12,6 +12,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
+  Smartphone,
   Sparkles,
   Users,
   X,
@@ -28,6 +29,7 @@ import { ResearchVaultView } from './components/ResearchVaultView';
 import { ShowcaseVaultView } from './components/ShowcaseVaultView';
 import { StudioTeleprompterModal } from './components/StudioTeleprompterModal';
 import { TeamAccessView } from './components/TeamAccessView';
+import { TeleprompterRemoteController } from './components/TeleprompterRemoteController';
 import { auth, googleProvider } from './firebase';
 import {
   createContentItem,
@@ -132,6 +134,20 @@ export default function App() {
     queue: ContentItem[];
     initialId: string;
   } | null>(null);
+  const [remoteControllerOpen, setRemoteControllerOpen] = useState<boolean>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('remote') === 'teleprompter';
+    } catch {
+      return false;
+    }
+  });
+  const [remoteRequestedWorkspaceId, setRemoteRequestedWorkspaceId] = useState<string>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('ws') || '';
+    } catch {
+      return '';
+    }
+  });
   const batchSyncAttemptedRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -272,6 +288,7 @@ export default function App() {
   };
 
   const workspaceOwnerId = selectedWorkspaceId || user?.uid || '';
+  const remoteTargetWorkspaceId = remoteRequestedWorkspaceId || workspaceOwnerId;
   const sharedEmails = activeWorkspace?.assistantEmails || [];
   const actorLabel = user ? normalizeActorLabel(user) : 'Creator';
   const missingBatchCount = getMissingBlueprintBatch10(items).length;
@@ -676,6 +693,24 @@ export default function App() {
                 </>
               )}
             </a>
+            <button
+              type="button"
+              onClick={() => setRemoteControllerOpen(true)}
+              title="Remote Teleprompter (Kontrol dari HP)"
+              aria-label="Remote Teleprompter"
+              className={`w-full flex items-center text-xs font-medium text-stone-700 hover:bg-[#F4F0E8] hover:text-[#1E3A8A] transition-colors whitespace-nowrap cursor-pointer ${
+                sidebarCollapsed ? 'justify-center px-2 py-2.5' : 'justify-between gap-2 px-3 py-2'
+              }`}
+            >
+              {sidebarCollapsed ? (
+                <Smartphone className="w-4 h-4 shrink-0 text-[#1E3A8A]" aria-hidden="true" />
+              ) : (
+                <>
+                  <span>Remote Teleprompter</span>
+                  <Smartphone className="w-3.5 h-3.5 shrink-0 text-[#1E3A8A]" aria-hidden="true" />
+                </>
+              )}
+            </button>
           </div>
         </nav>
 
@@ -846,6 +881,17 @@ export default function App() {
                   <span>Buka Google Flow</span>
                   <ExternalLink className="w-3.5 h-3.5 shrink-0 text-stone-400" aria-hidden="true" />
                 </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileNavOpen(false);
+                    setRemoteControllerOpen(true);
+                  }}
+                  className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-stone-700 hover:bg-[#F4F0E8] hover:text-[#1E3A8A] cursor-pointer"
+                >
+                  <span>Remote Teleprompter (HP)</span>
+                  <Smartphone className="w-3.5 h-3.5 shrink-0 text-[#1E3A8A]" aria-hidden="true" />
+                </button>
               </div>
             </nav>
 
@@ -1149,6 +1195,11 @@ export default function App() {
         isOpen={teleprompterSession !== null}
         queue={teleprompterSession?.queue || []}
         initialItemId={teleprompterSession?.initialId || ''}
+        workspaceId={workspaceOwnerId}
+        onOpenRemoteController={() => {
+          setTeleprompterSession(null);
+          setRemoteControllerOpen(true);
+        }}
         onClose={() => setTeleprompterSession(null)}
         onChangeStage={async (id, nextStage) => {
           await updateContentStage(id, nextStage, actorLabel);
@@ -1179,6 +1230,26 @@ export default function App() {
               updatedItem.id,
               rest
             );
+          }
+        }}
+      />
+
+      {/* Handheld Phone Remote Controller for Solo Shooting */}
+      <TeleprompterRemoteController
+        isOpen={remoteControllerOpen && Boolean(remoteTargetWorkspaceId)}
+        workspaceId={remoteTargetWorkspaceId}
+        onClose={() => {
+          setRemoteControllerOpen(false);
+          setRemoteRequestedWorkspaceId('');
+          try {
+            const url = new URL(window.location.href);
+            if (url.searchParams.has('remote') || url.searchParams.has('ws')) {
+              url.searchParams.delete('remote');
+              url.searchParams.delete('ws');
+              window.history.replaceState({}, '', `${url.pathname}${url.search}`);
+            }
+          } catch {
+            // ignore history restrictions
           }
         }}
       />
