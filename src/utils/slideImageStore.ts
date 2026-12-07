@@ -1,15 +1,27 @@
-export type SlidePhotoLayout = 'full-scrim' | 'split-top' | 'split-bottom' | 'clean-poster';
+export type SlidePhotoLayout =
+  | 'split-top'
+  | 'split-bottom'
+  | 'bright-vignette'
+  | 'news-card'
+  | 'gallery-frame'
+  | 'split-side'
+  | 'full-scrim'
+  | 'clean-poster';
 export type SlidePhotoFocus = 'top' | 'center' | 'bottom';
 export type SlideTextPosition = 'top' | 'center' | 'bottom';
 export type SlideTextAlign = 'left' | 'center' | 'right';
 export type SlideFontFamily = 'playfair' | 'jakarta' | 'oswald' | 'space' | 'mono';
+export type SlideOverlayTone = 'dark' | 'navy' | 'cream' | 'emerald';
+export type SlideTextTone = 'auto' | 'light' | 'dark';
 
 export interface SlideVisualConfig {
   imageDataUrl?: string;
   fileName?: string;
   layout: SlidePhotoLayout;
   focus: SlidePhotoFocus;
-  scrimOpacity: number; // 0.15 to 0.85
+  scrimOpacity: number; // 0 to 1 (0% to 100%)
+  overlayTone?: SlideOverlayTone;
+  textTone?: SlideTextTone;
   showCleanFooter: boolean;
   textPosition?: SlideTextPosition;
   textOffsetPct?: number; // -18 to +18

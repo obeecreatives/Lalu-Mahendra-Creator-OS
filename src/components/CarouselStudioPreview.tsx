@@ -24,6 +24,7 @@ import {
   Plus,
   Sparkles,
   Trash2,
+  Wand2,
 } from 'lucide-react';
 import { requestSlideSubtitles, type BenchmarkSource } from '../services/aiService';
 import type { TargetAccount } from '../types/creator';
@@ -32,187 +33,28 @@ import {
   readImageFileAsOptimizedDataUrl,
   savePersistedSlideStudio,
   type SlideFontFamily,
-  type SlidePhotoFocus,
-  type SlidePhotoLayout,
+  type SlideOverlayTone,
   type SlideTextAlign,
   type SlideTextPosition,
   type SlideVisualConfig,
 } from '../utils/slideImageStore';
-
-interface ParsedSlide {
-  index: number;
-  label: string;
-  headline: string;
-  body: string;
-}
-
-type SlideTheme = 'cream' | 'navy' | 'charcoal';
-
-const DEFAULT_SLIDE_CONFIG: SlideVisualConfig = {
-  layout: 'full-scrim',
-  focus: 'center',
-  scrimOpacity: 0.56,
-  showCleanFooter: true,
-  textPosition: 'bottom',
-  textOffsetPct: 0,
-  textAlign: 'left',
-  fontFamily: 'playfair',
-  fontSizePct: 100,
-};
-
-const FONT_OPTIONS: Record<
-  SlideFontFamily,
-  {
-    label: string;
-    headlineCss: string;
-    bodyCss: string;
-    headlineWeight: string;
-    leadingFactor: number;
-  }
-> = {
-  playfair: {
-    label: 'Editorial Serif',
-    headlineCss: '"Playfair Display", Georgia, serif',
-    bodyCss: '"Plus Jakarta Sans", system-ui, sans-serif',
-    headlineWeight: '700',
-    leadingFactor: 1.24,
-  },
-  jakarta: {
-    label: 'Modern Sans',
-    headlineCss: '"Plus Jakarta Sans", system-ui, sans-serif',
-    bodyCss: '"Plus Jakarta Sans", system-ui, sans-serif',
-    headlineWeight: '700',
-    leadingFactor: 1.22,
-  },
-  oswald: {
-    label: 'Bold Poster',
-    headlineCss: '"Oswald", system-ui, sans-serif',
-    bodyCss: '"Plus Jakarta Sans", system-ui, sans-serif',
-    headlineWeight: '700',
-    leadingFactor: 1.16,
-  },
-  space: {
-    label: 'Creative Tech',
-    headlineCss: '"Space Grotesk", system-ui, sans-serif',
-    bodyCss: '"Plus Jakarta Sans", system-ui, sans-serif',
-    headlineWeight: '700',
-    leadingFactor: 1.2,
-  },
-  mono: {
-    label: 'Studio Mono',
-    headlineCss: '"JetBrains Mono", ui-monospace, monospace',
-    bodyCss: '"JetBrains Mono", ui-monospace, monospace',
-    headlineWeight: '700',
-    leadingFactor: 1.26,
-  },
-};
-
-const LAYOUT_OPTIONS: Array<{
-  id: SlidePhotoLayout;
-  label: string;
-  hint: string;
-}> = [
-  {
-    id: 'full-scrim',
-    label: 'Foto Full + Teks',
-    hint: 'Foto memenuhi 4:5 dengan gradasi otomatis mengikuti posisi teks (Atas/Tengah/Bawah).',
-  },
-  {
-    id: 'split-top',
-    label: 'Foto Atas + Teks',
-    hint: 'Foto utuh di bagian atas, teks editorial bersih di bawah tanpa menutup subjek.',
-  },
-  {
-    id: 'split-bottom',
-    label: 'Teks + Foto Bawah',
-    hint: 'Headline di area atas, foto showcase bersih di bagian bawah.',
-  },
-  {
-    id: 'clean-poster',
-    label: 'Poster Jadi (Foto Saja)',
-    hint: 'Khusus gambar dari Google Flow/Gemini yang sudah berisi teks poster.',
-  },
-];
-
-const THEME_STYLES: Record<
-  SlideTheme,
-  {
-    name: string;
-    bg: string;
-    text: string;
-    muted: string;
-    accent: string;
-    border: string;
-  }
-> = {
-  cream: {
-    name: 'Editorial Cream',
-    bg: '#FBF9F5',
-    text: '#1C1917',
-    muted: '#57534E',
-    accent: '#1E3A8A',
-    border: '#E7E5E4',
-  },
-  navy: {
-    name: 'Studio Navy',
-    bg: '#162A47',
-    text: '#FBF9F5',
-    muted: '#CBD5E1',
-    accent: '#F59E0B',
-    border: '#2B446B',
-  },
-  charcoal: {
-    name: 'Dark Moody',
-    bg: '#1C1917',
-    text: '#FBF9F5',
-    muted: '#A8A29E',
-    accent: '#E7E5E4',
-    border: '#33302E',
-  },
-};
-
-function getDirectionalScrimStops(
-  textPosition: SlideTextPosition,
-  scrimOpacity: number
-): Array<{ offset: number; alpha: number }> {
-  const strong = Math.min(0.94, scrimOpacity + 0.25);
-  const mid = Math.min(0.84, scrimOpacity * 0.72);
-  const soft = Math.max(0.06, scrimOpacity * 0.16);
-
-  if (textPosition === 'top') {
-    return [
-      { offset: 0, alpha: strong },
-      { offset: 0.48, alpha: mid },
-      { offset: 0.8, alpha: soft * 1.4 },
-      { offset: 1, alpha: soft },
-    ];
-  }
-
-  if (textPosition === 'center') {
-    return [
-      { offset: 0, alpha: soft * 1.8 },
-      { offset: 0.35, alpha: mid },
-      { offset: 0.52, alpha: strong * 0.92 },
-      { offset: 0.72, alpha: mid },
-      { offset: 1, alpha: soft * 2 },
-    ];
-  }
-
-  return [
-    { offset: 0, alpha: soft },
-    { offset: 0.38, alpha: soft * 1.5 },
-    { offset: 0.65, alpha: mid },
-    { offset: 1, alpha: strong },
-  ];
-}
-
-function buildCssScrimGradient(textPosition: SlideTextPosition, scrimOpacity: number): string {
-  const stops = getDirectionalScrimStops(textPosition, scrimOpacity);
-  const parts = stops.map(
-    (s) => `rgba(12,10,9,${s.alpha.toFixed(2)}) ${Math.round(s.offset * 100)}%`
-  );
-  return `linear-gradient(180deg, ${parts.join(', ')})`;
-}
+import {
+  buildCssOverlayGradient,
+  computeAutoVariedLayoutForSlide,
+  computeScaledFontPx,
+  DEFAULT_SLIDE_CONFIG,
+  fitSlideTextToBox,
+  FONT_OPTIONS,
+  LAYOUT_OPTIONS,
+  normalizeSlideLayout,
+  OVERLAY_TONE_OPTIONS,
+  renderSlideToPngBlob,
+  resolveOverlayTextPalette,
+  TEXT_TONE_OPTIONS,
+  THEME_STYLES,
+  type CarouselParsedSlide as ParsedSlide,
+  type SlideTheme,
+} from '../utils/carouselSlideRenderer';
 
 function sanitizeOutlineField(value: string): string {
   return (value || '').replace(/\|/g, '/').replace(/\r?\n+/g, ' ').trim();
@@ -295,500 +137,6 @@ export function parseCarouselOutline(rawOutline: string, fallbackTitle: string):
   });
 }
 
-function wrapCanvasText(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  maxWidth: number
-): string[] {
-  const words = text.split(/\s+/).filter(Boolean);
-  const lines: string[] = [];
-  let current = '';
-
-  for (const word of words) {
-    const candidate = current ? `${current} ${word}` : word;
-    if (ctx.measureText(candidate).width <= maxWidth) {
-      current = candidate;
-    } else {
-      if (current) lines.push(current);
-      current = word;
-    }
-  }
-  if (current) lines.push(current);
-  return lines;
-}
-
-function loadImageElement(src: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error('Gagal memuat gambar untuk render PNG.'));
-    img.src = src;
-  });
-}
-
-function drawCoverImage(
-  ctx: CanvasRenderingContext2D,
-  img: HTMLImageElement,
-  dx: number,
-  dy: number,
-  dw: number,
-  dh: number,
-  focus: SlidePhotoFocus
-) {
-  const sw = img.naturalWidth || img.width || dw;
-  const sh = img.naturalHeight || img.height || dh;
-  const sourceRatio = sw / sh;
-  const targetRatio = dw / dh;
-
-  let sx = 0;
-  let sy = 0;
-  let sWidth = sw;
-  let sHeight = sh;
-
-  if (sourceRatio > targetRatio) {
-    sWidth = sh * targetRatio;
-    sx = (sw - sWidth) / 2;
-  } else {
-    sHeight = sw / targetRatio;
-    const factor = focus === 'top' ? 0 : focus === 'bottom' ? 1 : 0.5;
-    sy = (sh - sHeight) * factor;
-  }
-
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(dx, dy, dw, dh);
-  ctx.clip();
-  ctx.drawImage(img, sx, sy, sWidth, sHeight, dx, dy, dw, dh);
-  ctx.restore();
-}
-
-function computeScaledFontPx(
-  headline: string,
-  slideIndex: number,
-  isSplit: boolean,
-  fontSizePct: number
-): { headlinePx: number; bodyPx: number } {
-  const baseHeadline = isSplit
-    ? headline.length > 72
-      ? 40
-      : 46
-    : headline.length > 82
-      ? 48
-      : slideIndex === 1
-        ? 60
-        : 54;
-  const baseBody = isSplit ? 27 : 31;
-  const scale = Math.max(0.75, Math.min(1.45, fontSizePct / 100));
-  return {
-    headlinePx: Math.round(baseHeadline * scale),
-    bodyPx: Math.round(baseBody * (0.88 + (scale - 1) * 0.65)),
-  };
-}
-
-async function renderSlideToPngBlob(
-  slide: ParsedSlide,
-  totalSlides: number,
-  themeKey: SlideTheme,
-  accountLabel: string,
-  seriesTitle: string,
-  visualConfig?: SlideVisualConfig
-): Promise<Blob | null> {
-  if (typeof document !== 'undefined' && document.fonts?.ready) {
-    try {
-      await document.fonts.ready;
-    } catch {
-      // continue even if font readiness rejects
-    }
-  }
-
-  const width = 1080;
-  const height = 1350;
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-
-  const theme = THEME_STYLES[themeKey];
-  const cfg: SlideVisualConfig = { ...DEFAULT_SLIDE_CONFIG, ...visualConfig };
-  const hasPhoto = Boolean(cfg.imageDataUrl);
-  const layout: SlidePhotoLayout = cfg.layout;
-  const focus: SlidePhotoFocus = cfg.focus;
-  const scrimOpacity = cfg.scrimOpacity;
-  const showCleanFooter = cfg.showCleanFooter;
-  const textPosition: SlideTextPosition = cfg.textPosition || 'bottom';
-  const textOffsetPct = cfg.textOffsetPct ?? 0;
-  const textAlign: SlideTextAlign = cfg.textAlign || 'left';
-  const fontMeta = FONT_OPTIONS[cfg.fontFamily || 'playfair'];
-  const fontSizePct = cfg.fontSizePct ?? 100;
-
-  let loadedImg: HTMLImageElement | null = null;
-  if (hasPhoto && cfg.imageDataUrl) {
-    try {
-      loadedImg = await loadImageElement(cfg.imageDataUrl);
-    } catch {
-      loadedImg = null;
-    }
-  }
-
-  ctx.fillStyle = theme.bg;
-  ctx.fillRect(0, 0, width, height);
-
-  const padX = 92;
-  const topSafeY = 126;
-  const footerY = height - 130;
-  const rightTag =
-    totalSlides <= 1 ? '4:5 STUDIO' : slide.index === totalSlides ? 'SIMPAN & BAGIKAN' : 'SWIPE →';
-
-  const alignX =
-    textAlign === 'center' ? width / 2 : textAlign === 'right' ? width - padX : padX;
-
-  if (loadedImg && layout === 'clean-poster') {
-    drawCoverImage(ctx, loadedImg, 0, 0, width, height, focus);
-
-    if (showCleanFooter) {
-      const bottomGrad = ctx.createLinearGradient(0, height - 260, 0, height);
-      bottomGrad.addColorStop(0, 'rgba(12, 10, 9, 0)');
-      bottomGrad.addColorStop(1, 'rgba(12, 10, 9, 0.72)');
-      ctx.fillStyle = bottomGrad;
-      ctx.fillRect(0, height - 260, width, 260);
-
-      ctx.textAlign = 'left';
-      ctx.fillStyle = '#FBF9F5';
-      ctx.font = '600 25px "Plus Jakarta Sans", system-ui, sans-serif';
-      ctx.fillText(accountLabel || '@lalumahendra', padX, height - 96);
-
-      if (totalSlides > 1) {
-        ctx.fillStyle = '#F59E0B';
-        ctx.font = '600 24px "JetBrains Mono", ui-monospace, monospace';
-        const tagW = ctx.measureText(rightTag).width;
-        ctx.fillText(rightTag, width - padX - tagW, height - 96);
-      }
-    }
-
-    return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), 'image/png'));
-  }
-
-  if (loadedImg && layout === 'full-scrim') {
-    drawCoverImage(ctx, loadedImg, 0, 0, width, height, focus);
-
-    const grad = ctx.createLinearGradient(0, 0, 0, height);
-    for (const stop of getDirectionalScrimStops(textPosition, scrimOpacity)) {
-      grad.addColorStop(stop.offset, `rgba(12, 10, 9, ${stop.alpha})`);
-    }
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, width, height);
-
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#F59E0B';
-    ctx.font = '600 26px "JetBrains Mono", ui-monospace, monospace';
-    ctx.fillText(
-      totalSlides > 1
-        ? `${String(slide.index).padStart(2, '0')} / ${String(totalSlides).padStart(2, '0')}`
-        : '4:5 FEATURE',
-      padX,
-      topSafeY
-    );
-
-    ctx.fillStyle = 'rgba(245, 245, 244, 0.78)';
-    ctx.font = '500 23px "Plus Jakarta Sans", system-ui, sans-serif';
-    const headerSeries = seriesTitle.length > 40 ? `${seriesTitle.slice(0, 40)}…` : seriesTitle;
-    if (slide.index > 1 && headerSeries) {
-      ctx.fillText(headerSeries, padX, topSafeY + 46);
-    }
-
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(padX, topSafeY + 80);
-    ctx.lineTo(width - padX, topSafeY + 80);
-    ctx.stroke();
-
-    const { headlinePx, bodyPx } = computeScaledFontPx(
-      slide.headline,
-      slide.index,
-      false,
-      fontSizePct
-    );
-    ctx.font = `${fontMeta.headlineWeight} ${headlinePx}px ${fontMeta.headlineCss}`;
-    const headlineLines = wrapCanvasText(ctx, slide.headline, width - padX * 2).slice(0, 6);
-    const headlineLeading = Math.round(headlinePx * fontMeta.leadingFactor);
-
-    ctx.font = `400 ${bodyPx}px ${fontMeta.bodyCss}`;
-    const bodyLines = slide.body
-      ? wrapCanvasText(ctx, slide.body, width - padX * 2).slice(0, 5)
-      : [];
-    const bodyLeading = Math.round(bodyPx * 1.42);
-    const blockH =
-      headlineLines.length * headlineLeading +
-      (bodyLines.length > 0 ? 22 + bodyLines.length * bodyLeading : 0);
-
-    const safeTop = topSafeY + 125;
-    const safeBottom = footerY - 82;
-    const availableH = Math.max(200, safeBottom - safeTop);
-
-    let baseStartY: number;
-    if (textPosition === 'top') {
-      baseStartY = safeTop + headlinePx;
-    } else if (textPosition === 'center') {
-      baseStartY = safeTop + Math.max(0, (availableH - blockH) / 2) + headlinePx;
-    } else {
-      baseStartY = safeBottom - blockH + headlinePx;
-    }
-    const shiftPx = Math.round((availableH * textOffsetPct) / 100);
-    let cursorY = Math.max(
-      safeTop + headlinePx,
-      Math.min(safeBottom - blockH + headlinePx, baseStartY + shiftPx)
-    );
-
-    ctx.textAlign = textAlign;
-    ctx.font = `${fontMeta.headlineWeight} ${headlinePx}px ${fontMeta.headlineCss}`;
-    ctx.fillStyle = '#FBF9F5';
-    for (const line of headlineLines) {
-      ctx.fillText(line, alignX, cursorY);
-      cursorY += headlineLeading;
-    }
-
-    if (bodyLines.length > 0) {
-      cursorY += 20;
-      ctx.fillStyle = 'rgba(245, 245, 244, 0.9)';
-      ctx.font = `400 ${bodyPx}px ${fontMeta.bodyCss}`;
-      for (const line of bodyLines) {
-        ctx.fillText(line, alignX, cursorY);
-        cursorY += bodyLeading;
-      }
-    }
-
-    ctx.textAlign = 'left';
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(padX, footerY - 46);
-    ctx.lineTo(width - padX, footerY - 46);
-    ctx.stroke();
-
-    ctx.fillStyle = '#FBF9F5';
-    ctx.font = '600 26px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText(accountLabel || '@lalumahendra', padX, footerY);
-
-    ctx.fillStyle = '#F59E0B';
-    ctx.font = '600 24px "JetBrains Mono", ui-monospace, monospace';
-    const tagW = ctx.measureText(rightTag).width;
-    ctx.fillText(rightTag, width - padX - tagW, footerY);
-
-    return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), 'image/png'));
-  }
-
-  if (loadedImg && (layout === 'split-top' || layout === 'split-bottom')) {
-    const imgPadX = 64;
-    const imgW = width - imgPadX * 2;
-
-    ctx.textAlign = 'left';
-    ctx.fillStyle = theme.accent;
-    ctx.font = '600 24px "JetBrains Mono", ui-monospace, monospace';
-    ctx.fillText(
-      totalSlides > 1
-        ? `${String(slide.index).padStart(2, '0')} / ${String(totalSlides).padStart(2, '0')}`
-        : '4:5 FEATURE',
-      padX,
-      106
-    );
-    ctx.fillStyle = theme.muted;
-    ctx.font = '500 22px "Plus Jakarta Sans", system-ui, sans-serif';
-    const slideBadge = totalSlides > 1 ? slide.label : 'FOTO TUNGGAL';
-    const badgeW = ctx.measureText(slideBadge).width;
-    ctx.fillText(slideBadge, width - padX - badgeW, 106);
-
-    const { headlinePx, bodyPx } = computeScaledFontPx(
-      slide.headline,
-      slide.index,
-      true,
-      fontSizePct
-    );
-    const headlineLeading = Math.round(headlinePx * fontMeta.leadingFactor);
-    const bodyLeading = Math.round(bodyPx * 1.4);
-
-    if (layout === 'split-top') {
-      const photoY = 140;
-      const photoH = 600;
-      drawCoverImage(ctx, loadedImg, imgPadX, photoY, imgW, photoH, focus);
-      ctx.strokeStyle = theme.border;
-      ctx.lineWidth = 2;
-      ctx.strokeRect(imgPadX, photoY, imgW, photoH);
-
-      ctx.textAlign = textAlign;
-      let cursorY = photoY + photoH + 68;
-      ctx.fillStyle = theme.text;
-      ctx.font = `${fontMeta.headlineWeight} ${headlinePx}px ${fontMeta.headlineCss}`;
-      const headlineLines = wrapCanvasText(ctx, slide.headline, width - padX * 2).slice(0, 4);
-      for (const line of headlineLines) {
-        ctx.fillText(line, alignX, cursorY);
-        cursorY += headlineLeading;
-      }
-
-      if (slide.body) {
-        cursorY += 14;
-        ctx.fillStyle = theme.muted;
-        ctx.font = `400 ${bodyPx}px ${fontMeta.bodyCss}`;
-        const bodyLines = wrapCanvasText(ctx, slide.body, width - padX * 2).slice(0, 4);
-        for (const line of bodyLines) {
-          ctx.fillText(line, alignX, cursorY);
-          cursorY += bodyLeading;
-        }
-      }
-    } else {
-      ctx.textAlign = textAlign;
-      let cursorY = 186;
-      ctx.fillStyle = theme.text;
-      ctx.font = `${fontMeta.headlineWeight} ${headlinePx}px ${fontMeta.headlineCss}`;
-      const headlineLines = wrapCanvasText(ctx, slide.headline, width - padX * 2).slice(0, 4);
-      for (const line of headlineLines) {
-        ctx.fillText(line, alignX, cursorY);
-        cursorY += headlineLeading;
-      }
-
-      if (slide.body) {
-        cursorY += 12;
-        ctx.fillStyle = theme.muted;
-        ctx.font = `400 ${bodyPx}px ${fontMeta.bodyCss}`;
-        const bodyLines = wrapCanvasText(ctx, slide.body, width - padX * 2).slice(0, 3);
-        for (const line of bodyLines) {
-          ctx.fillText(line, alignX, cursorY);
-          cursorY += bodyLeading;
-        }
-      }
-
-      const photoY = Math.max(cursorY + 24, 540);
-      const photoH = Math.min(620, footerY - 70 - photoY);
-      drawCoverImage(ctx, loadedImg, imgPadX, photoY, imgW, photoH, focus);
-      ctx.strokeStyle = theme.border;
-      ctx.lineWidth = 2;
-      ctx.strokeRect(imgPadX, photoY, imgW, photoH);
-    }
-
-    ctx.textAlign = 'left';
-    ctx.strokeStyle = theme.border;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(padX, footerY - 42);
-    ctx.lineTo(width - padX, footerY - 42);
-    ctx.stroke();
-
-    ctx.fillStyle = theme.text;
-    ctx.font = '600 25px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText(accountLabel || '@lalumahendra', padX, footerY);
-
-    ctx.fillStyle = theme.accent;
-    ctx.font = '600 23px "JetBrains Mono", ui-monospace, monospace';
-    const tagW = ctx.measureText(rightTag).width;
-    ctx.fillText(rightTag, width - padX - tagW, footerY);
-
-    return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), 'image/png'));
-  }
-
-  // Standard typographic editorial card (no photo attached)
-  ctx.textAlign = 'left';
-  ctx.fillStyle = theme.accent;
-  ctx.font = '600 26px "JetBrains Mono", ui-monospace, monospace';
-  ctx.fillText(
-    totalSlides > 1
-      ? `${String(slide.index).padStart(2, '0')} / ${String(totalSlides).padStart(2, '0')}`
-      : '4:5 FEATURE',
-    padX,
-    topSafeY
-  );
-
-  ctx.fillStyle = theme.muted;
-  ctx.font = '500 24px "Plus Jakarta Sans", system-ui, sans-serif';
-  const headerSeries = seriesTitle.length > 42 ? `${seriesTitle.slice(0, 42)}…` : seriesTitle;
-  if (slide.index > 1 && headerSeries) {
-    ctx.fillText(headerSeries, padX, topSafeY + 48);
-  }
-
-  ctx.strokeStyle = theme.border;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(padX, topSafeY + 86);
-  ctx.lineTo(width - padX, topSafeY + 86);
-  ctx.stroke();
-
-  const { headlinePx, bodyPx } = computeScaledFontPx(
-    slide.headline,
-    slide.index,
-    false,
-    fontSizePct
-  );
-  ctx.font = `${fontMeta.headlineWeight} ${headlinePx}px ${fontMeta.headlineCss}`;
-  const headlineLines = wrapCanvasText(ctx, slide.headline, width - padX * 2).slice(0, 6);
-  const headlineLeading = Math.round(headlinePx * fontMeta.leadingFactor);
-
-  ctx.font = `400 ${bodyPx}px ${fontMeta.bodyCss}`;
-  const bodyLines = slide.body
-    ? wrapCanvasText(ctx, slide.body, width - padX * 2).slice(0, 6)
-    : [];
-  const bodyLeading = Math.round(bodyPx * 1.44);
-  const blockH =
-    headlineLines.length * headlineLeading +
-    (bodyLines.length > 0 ? 30 + bodyLines.length * bodyLeading : 0);
-
-  const safeTop = topSafeY + 135;
-  const safeBottom = footerY - 82;
-  const availableH = Math.max(200, safeBottom - safeTop);
-
-  let baseStartY: number;
-  if (textPosition === 'top') {
-    baseStartY = safeTop + headlinePx;
-  } else if (textPosition === 'bottom') {
-    baseStartY = safeBottom - blockH + headlinePx;
-  } else {
-    baseStartY = safeTop + Math.max(0, (availableH - blockH) / 2) + headlinePx;
-  }
-  const shiftPx = Math.round((availableH * textOffsetPct) / 100);
-  let cursorY = Math.max(
-    safeTop + headlinePx,
-    Math.min(safeBottom - blockH + headlinePx, baseStartY + shiftPx)
-  );
-
-  ctx.textAlign = textAlign;
-  ctx.font = `${fontMeta.headlineWeight} ${headlinePx}px ${fontMeta.headlineCss}`;
-  ctx.fillStyle = theme.text;
-  for (const line of headlineLines) {
-    ctx.fillText(line, alignX, cursorY);
-    cursorY += headlineLeading;
-  }
-
-  if (bodyLines.length > 0) {
-    cursorY += 28;
-    ctx.fillStyle = theme.muted;
-    ctx.font = `400 ${bodyPx}px ${fontMeta.bodyCss}`;
-    for (const line of bodyLines) {
-      ctx.fillText(line, alignX, cursorY);
-      cursorY += bodyLeading;
-    }
-  }
-
-  ctx.textAlign = 'left';
-  ctx.strokeStyle = theme.border;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(padX, footerY - 46);
-  ctx.lineTo(width - padX, footerY - 46);
-  ctx.stroke();
-
-  ctx.fillStyle = theme.text;
-  ctx.font = '600 26px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText(accountLabel || '@lalumahendra', padX, footerY);
-
-  ctx.fillStyle = theme.accent;
-  ctx.font = '600 24px "JetBrains Mono", ui-monospace, monospace';
-  const tagWidth = ctx.measureText(rightTag).width;
-  ctx.fillText(rightTag, width - padX - tagWidth, footerY);
-
-  return new Promise((resolve) => {
-    canvas.toBlob((blob) => resolve(blob), 'image/png');
-  });
-}
-
 interface CarouselStudioPreviewProps {
   projectKey?: string;
   outline: string;
@@ -840,6 +188,7 @@ export function CarouselStudioPreview({
   const [slideBasisNotes, setSlideBasisNotes] = useState<Record<number, string>>({});
   const [subtitlesResearchSummary, setSubtitlesResearchSummary] = useState<string | null>(null);
   const [subtitlesSources, setSubtitlesSources] = useState<BenchmarkSource[]>([]);
+  const [autoVariationNotice, setAutoVariationNotice] = useState<string | null>(null);
 
   const singleFileInputRef = useRef<HTMLInputElement | null>(null);
   const batchFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -858,6 +207,7 @@ export function CarouselStudioPreview({
     setSlideBasisNotes({});
     setSubtitlesResearchSummary(null);
     setSubtitlesSources([]);
+    setAutoVariationNotice(null);
     void loadPersistedSlideStudio(effectiveProjectKey).then((saved) => {
       if (!active) return;
       if (saved) {
@@ -973,11 +323,34 @@ export function CarouselStudioPreview({
           layout: activeConfig.layout,
           focus: activeConfig.focus,
           scrimOpacity: activeConfig.scrimOpacity,
+          overlayTone: activeConfig.overlayTone,
+          textTone: activeConfig.textTone,
           showCleanFooter: activeConfig.showCleanFooter,
         };
       }
       return next;
     });
+  };
+
+  const handleAutoVariateLayouts = () => {
+    setSlideConfigs((prev) => {
+      const next = { ...prev };
+      parsedSlides.forEach((s, idx) => {
+        const varied = computeAutoVariedLayoutForSlide(idx, parsedSlides.length);
+        next[s.index] = {
+          ...DEFAULT_SLIDE_CONFIG,
+          ...(next[s.index] || {}),
+          layout: varied.layout,
+          textPosition: varied.textPosition,
+          textOffsetPct: 0,
+        };
+      });
+      return next;
+    });
+    setAutoVariationNotice(
+      `Variasi 7 gaya foto otomatis diterapkan ke seluruh ${parsedSlides.length} slide.`
+    );
+    window.setTimeout(() => setAutoVariationNotice(null), 3800);
   };
 
   const handleApplyTypographyToAll = () => {
@@ -1249,22 +622,87 @@ export function CarouselStudioPreview({
   const activeFontFamily: SlideFontFamily = activeConfig.fontFamily || 'playfair';
   const activeFontSizePct = activeConfig.fontSizePct ?? 100;
   const activeFontMeta = FONT_OPTIONS[activeFontFamily];
+  const activeOverlayTone: SlideOverlayTone = activeConfig.overlayTone || 'dark';
+  const activeTextTone = activeConfig.textTone || 'auto';
+  const activeScrimOpacity = activeConfig.scrimOpacity ?? 0.56;
 
   const hasActivePhoto = Boolean(activeConfig.imageDataUrl);
-  const activeLayout = activeConfig.layout;
-  const isSplitActive =
-    hasActivePhoto && (activeLayout === 'split-top' || activeLayout === 'split-bottom');
+  const activeLayout = normalizeSlideLayout(activeConfig.layout);
+  const isCompactLayout =
+    hasActivePhoto &&
+    (activeLayout === 'split-top' ||
+      activeLayout === 'split-bottom' ||
+      activeLayout === 'news-card' ||
+      activeLayout === 'gallery-frame' ||
+      activeLayout === 'split-side');
 
   const { headlinePx: canvasHeadlinePx, bodyPx: canvasBodyPx } = computeScaledFontPx(
     activeSlide?.headline || '',
     activeSlide?.index || 1,
-    isSplitActive,
+    isCompactLayout,
     activeFontSizePct
   );
 
+  // Measure and auto-fit text identically to 1080x1350 export so sentences never clip
+  const fittedCanvasMetrics = useMemo(() => {
+    const padX = 88;
+    let maxWidth = 1080 - padX * 2;
+    let maxHeight = 520;
+    if (hasActivePhoto) {
+      if (activeLayout === 'split-side') {
+        const innerW = 1080 - padX * 2;
+        const leftW = Math.round(innerW * 0.45);
+        const gapCol = Math.round(innerW * 0.04);
+        maxWidth = innerW - leftW - gapCol;
+        maxHeight = 680;
+      } else if (activeLayout === 'news-card') {
+        maxWidth = 1080 - 68 * 2 - 48 * 2 - 14;
+        maxHeight = 420;
+      } else if (activeLayout === 'gallery-frame') {
+        maxWidth = 1080 - padX * 2;
+        maxHeight = 360;
+      } else if (activeLayout === 'split-top') {
+        maxWidth = 1080 - padX * 2;
+        maxHeight = 430;
+      } else if (activeLayout === 'split-bottom') {
+        maxWidth = 1080 - padX * 2 - 24;
+        maxHeight = 400;
+      } else if (activeLayout === 'bright-vignette') {
+        maxWidth = 1080 - padX * 2;
+        maxHeight = 420;
+      } else {
+        maxWidth = 1080 - padX * 2;
+        maxHeight = 760;
+      }
+    } else {
+      maxHeight = 780;
+    }
+
+    return fitSlideTextToBox({
+      headline: activeSlide?.headline || '',
+      body: activeSlide?.body || '',
+      maxWidth,
+      maxHeight,
+      fontMeta: activeFontMeta,
+      baseHeadlinePx: canvasHeadlinePx,
+      baseBodyPx: canvasBodyPx,
+      baseGapPx: 16,
+    });
+  }, [
+    activeFontMeta,
+    activeLayout,
+    activeSlide?.body,
+    activeSlide?.headline,
+    activeTextAlign,
+    canvasBodyPx,
+    canvasHeadlinePx,
+    hasActivePhoto,
+  ]);
+
   // Preview card is 300px wide (exact 1:3.6 ratio to 1080px Canvas export)
-  const previewHeadlinePx = Math.max(10, Math.round((canvasHeadlinePx / 3.6) * 10) / 10);
-  const previewBodyPx = Math.max(8, Math.round((canvasBodyPx / 3.6) * 10) / 10);
+  const previewHeadlinePx = Math.max(8, Math.round((fittedCanvasMetrics.headlinePx / 3.6) * 10) / 10);
+  const previewBodyPx = Math.max(6.5, Math.round((fittedCanvasMetrics.bodyPx / 3.6) * 10) / 10);
+  const activeOverlayPalette = resolveOverlayTextPalette(activeOverlayTone, activeTextTone);
 
   const previewAlignClass =
     activeTextAlign === 'center'
@@ -1275,13 +713,19 @@ export function CarouselStudioPreview({
 
   const previewJustifyClass =
     activeTextPosition === 'top'
-      ? 'justify-start pt-2'
+      ? 'justify-start pt-1.5'
       : activeTextPosition === 'center'
         ? 'justify-center'
-        : 'justify-end pb-2';
+        : 'justify-end pb-1.5';
 
   const showTypographyControls = !(hasActivePhoto && activeLayout === 'clean-poster');
-  const showVerticalPositionControls = !hasActivePhoto || activeLayout === 'full-scrim';
+  const showVerticalPositionControls =
+    !hasActivePhoto ||
+    activeLayout === 'full-scrim' ||
+    activeLayout === 'bright-vignette' ||
+    activeLayout === 'news-card' ||
+    activeLayout === 'gallery-frame' ||
+    activeLayout === 'split-side';
 
   return (
     <div className="border border-stone-200 bg-white" onPaste={handleContainerPaste}>
@@ -1450,8 +894,9 @@ export function CarouselStudioPreview({
                 style={{
                   backgroundColor: themeStyle.bg,
                   color:
-                    hasActivePhoto && activeLayout === 'full-scrim'
-                      ? '#FBF9F5'
+                    hasActivePhoto &&
+                    (activeLayout === 'full-scrim' || activeLayout === 'bright-vignette')
+                      ? activeOverlayPalette.headline
                       : themeStyle.text,
                   borderColor: themeStyle.border,
                 }}
@@ -1468,9 +913,12 @@ export function CarouselStudioPreview({
                   </div>
                 )}
 
-                {/* Background photo layer for full-scrim & clean-poster */}
+                {/* Background full-bleed photo layer for full-scrim, bright-vignette, news-card, clean-poster */}
                 {hasActivePhoto &&
-                  (activeLayout === 'full-scrim' || activeLayout === 'clean-poster') && (
+                  (activeLayout === 'full-scrim' ||
+                    activeLayout === 'bright-vignette' ||
+                    activeLayout === 'news-card' ||
+                    activeLayout === 'clean-poster') && (
                     <>
                       <img
                         src={activeConfig.imageDataUrl}
@@ -1482,12 +930,69 @@ export function CarouselStudioPreview({
                           aria-hidden="true"
                           className="absolute inset-0"
                           style={{
-                            background: buildCssScrimGradient(
+                            background: buildCssOverlayGradient(
+                              'full-scrim',
                               activeTextPosition,
-                              activeConfig.scrimOpacity
+                              activeScrimOpacity,
+                              activeOverlayTone
                             ),
                           }}
                         />
+                      )}
+                      {activeLayout === 'bright-vignette' && (
+                        <>
+                          {/* Thin ~16% top protection strip for crisp header; upper-middle stays bright */}
+                          <div
+                            aria-hidden="true"
+                            className="absolute inset-x-0 top-0 h-[17%]"
+                            style={{
+                              background:
+                                'linear-gradient(180deg, rgba(12,10,9,0.56) 0%, rgba(12,10,9,0) 100%)',
+                            }}
+                          />
+                          <div
+                            aria-hidden="true"
+                            className="absolute inset-0"
+                            style={{
+                              background: buildCssOverlayGradient(
+                                'bright-vignette',
+                                activeTextPosition,
+                                activeScrimOpacity,
+                                activeOverlayTone
+                              ),
+                            }}
+                          />
+                          {activeTextPosition === 'top' && (
+                            <div
+                              aria-hidden="true"
+                              className="absolute inset-x-0 bottom-0 h-[15%]"
+                              style={{
+                                background:
+                                  'linear-gradient(180deg, rgba(12,10,9,0) 0%, rgba(12,10,9,0.55) 100%)',
+                              }}
+                            />
+                          )}
+                        </>
+                      )}
+                      {activeLayout === 'news-card' && (
+                        <>
+                          <div
+                            aria-hidden="true"
+                            className="absolute inset-x-0 top-0 h-[16%]"
+                            style={{
+                              background:
+                                'linear-gradient(180deg, rgba(12,10,9,0.58) 0%, rgba(12,10,9,0) 100%)',
+                            }}
+                          />
+                          <div
+                            aria-hidden="true"
+                            className="absolute inset-x-0 bottom-0 h-[15%]"
+                            style={{
+                              background:
+                                'linear-gradient(180deg, rgba(12,10,9,0) 0%, rgba(12,10,9,0.62) 100%)',
+                            }}
+                          />
+                        </>
                       )}
                       {activeLayout === 'clean-poster' && activeConfig.showCleanFooter && (
                         <div
@@ -1502,7 +1007,7 @@ export function CarouselStudioPreview({
                     </>
                   )}
 
-                {/* RENDER MODE 1: Clean Poster (Image with baked-in typography) */}
+                {/* RENDER MODE 1: Clean Poster */}
                 {hasActivePhoto && activeLayout === 'clean-poster' ? (
                   <div className="relative z-10 h-full flex flex-col justify-end px-6 py-7">
                     {activeConfig.showCleanFooter && (
@@ -1518,11 +1023,225 @@ export function CarouselStudioPreview({
                       </div>
                     )}
                   </div>
-                ) : hasActivePhoto &&
-                  (activeLayout === 'split-top' || activeLayout === 'split-bottom') ? (
-                  /* RENDER MODE 2: Split Editorial Card */
-                  <div className="relative z-10 h-full flex flex-col justify-between px-5 py-6 gap-2">
-                    <div className="flex items-center justify-between text-[10px] font-mono shrink-0 pt-1">
+                ) : hasActivePhoto && activeLayout === 'bright-vignette' ? (
+                  /* RENDER MODE 2: Vignette Cerah — ala @pesona.indonesia */
+                  <div className="relative z-10 h-full flex flex-col justify-between px-6 py-7">
+                    <div
+                      className="flex items-center justify-between text-[9px] font-mono pb-1.5 border-b shrink-0"
+                      style={{
+                        borderColor:
+                          activeTextPosition === 'top'
+                            ? activeOverlayPalette.hairline
+                            : 'rgba(255,255,255,0.24)',
+                      }}
+                    >
+                      <span
+                        style={{
+                          color:
+                            activeTextPosition === 'top' ? activeOverlayPalette.accent : '#F59E0B',
+                        }}
+                      >
+                        {slides.length > 1
+                          ? `${String(activeSlide.index).padStart(2, '0')} / ${String(
+                              slides.length
+                            ).padStart(2, '0')}`
+                          : '4:5 FEATURE'}
+                      </span>
+                      <span
+                        style={{
+                          color:
+                            activeTextPosition === 'top'
+                              ? activeOverlayPalette.body
+                              : 'rgba(251,249,245,0.86)',
+                        }}
+                      >
+                        {slides.length > 1 ? activeSlide.label.toUpperCase() : 'FOTO TUNGGAL'}
+                      </span>
+                    </div>
+
+                    <div
+                      className={`flex-1 flex flex-col min-h-0 py-2 ${previewJustifyClass} ${previewAlignClass}`}
+                    >
+                      <div
+                        className="space-y-1.5"
+                        style={{
+                          transform:
+                            activeTextOffsetPct !== 0
+                              ? `translateY(${activeTextOffsetPct}%)`
+                              : undefined,
+                        }}
+                      >
+                        <div
+                          className={`flex ${
+                            activeTextAlign === 'center'
+                              ? 'justify-center'
+                              : activeTextAlign === 'right'
+                                ? 'justify-end'
+                                : 'justify-start'
+                          }`}
+                        >
+                          <span
+                            className="inline-block px-2 py-0.5 rounded-full text-[7.5px] font-mono font-bold tracking-wide uppercase"
+                            style={{
+                              backgroundColor: activeOverlayPalette.badgeBg,
+                              color: activeOverlayPalette.badgeText,
+                            }}
+                          >
+                            {activeSlide.index === 1 && title
+                              ? title.slice(0, 32)
+                              : activeSlide.label}
+                          </span>
+                        </div>
+                        <h4
+                          className="font-bold"
+                          style={{
+                            color: activeOverlayPalette.headline,
+                            fontFamily: activeFontMeta.headlineCss,
+                            fontSize: `${previewHeadlinePx}px`,
+                            lineHeight: activeFontMeta.leadingFactor,
+                          }}
+                        >
+                          {activeSlide.headline}
+                        </h4>
+                        {activeSlide.body && (
+                          <p
+                            className="leading-snug"
+                            style={{
+                              color: activeOverlayPalette.body,
+                              fontFamily: activeFontMeta.bodyCss,
+                              fontSize: `${previewBodyPx}px`,
+                            }}
+                          >
+                            {activeSlide.body}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div
+                      className="pt-1.5 border-t flex items-center justify-between text-[9px] shrink-0"
+                      style={{
+                        borderColor:
+                          activeTextPosition === 'top'
+                            ? 'rgba(255,255,255,0.28)'
+                            : activeOverlayPalette.hairline,
+                        color:
+                          activeTextPosition === 'top'
+                            ? '#FBF9F5'
+                            : activeOverlayPalette.headline,
+                      }}
+                    >
+                      <span className="font-semibold truncate max-w-[150px]">{targetAccount}</span>
+                      <span
+                        className="font-mono font-semibold"
+                        style={{
+                          color:
+                            activeTextPosition === 'top'
+                              ? '#F59E0B'
+                              : activeOverlayPalette.accent,
+                        }}
+                      >
+                        {slides.length <= 1
+                          ? '4:5 STUDIO'
+                          : activeSlide.index === slides.length
+                            ? 'SIMPAN'
+                            : 'SWIPE →'}
+                      </span>
+                    </div>
+                  </div>
+                ) : hasActivePhoto && activeLayout === 'news-card' ? (
+                  /* RENDER MODE 3: Kartu Berita — ala @gnfi */
+                  <div className="relative z-10 h-full flex flex-col justify-between px-5 py-7">
+                    <div
+                      className="flex items-center justify-between text-[9px] font-mono pb-1.5 border-b shrink-0"
+                      style={{ borderColor: 'rgba(255,255,255,0.24)' }}
+                    >
+                      <span style={{ color: '#F59E0B' }}>
+                        {slides.length > 1
+                          ? `${String(activeSlide.index).padStart(2, '0')} / ${String(
+                              slides.length
+                            ).padStart(2, '0')}`
+                          : '4:5 FEATURE'}
+                      </span>
+                      <span style={{ color: 'rgba(251,249,245,0.88)' }}>
+                        {slides.length > 1 ? activeSlide.label.toUpperCase() : 'FOTO TUNGGAL'}
+                      </span>
+                    </div>
+
+                    <div className={`flex-1 flex flex-col min-h-0 py-2 ${previewJustifyClass}`}>
+                      <div
+                        className="relative rounded-md shadow-md border px-3.5 py-2.5 pl-4"
+                        style={{
+                          backgroundColor: themeStyle.bgRgba,
+                          borderColor: themeStyle.border,
+                          transform:
+                            activeTextOffsetPct !== 0
+                              ? `translateY(${activeTextOffsetPct}%)`
+                              : undefined,
+                        }}
+                      >
+                        <div
+                          aria-hidden="true"
+                          className="absolute left-2 top-2.5 bottom-2.5 w-1 rounded-full"
+                          style={{ backgroundColor: themeStyle.accent }}
+                        />
+                        <div className={`space-y-1 ${previewAlignClass}`}>
+                          <p
+                            className="text-[7.5px] font-mono font-bold uppercase tracking-wider"
+                            style={{ color: themeStyle.accent }}
+                          >
+                            {activeSlide.index > 1 && title
+                              ? title.slice(0, 32)
+                              : activeSlide.label}
+                          </p>
+                          <h4
+                            className="font-bold"
+                            style={{
+                              color: themeStyle.text,
+                              fontFamily: activeFontMeta.headlineCss,
+                              fontSize: `${previewHeadlinePx}px`,
+                              lineHeight: activeFontMeta.leadingFactor,
+                            }}
+                          >
+                            {activeSlide.headline}
+                          </h4>
+                          {activeSlide.body && (
+                            <p
+                              className="leading-snug"
+                              style={{
+                                color: themeStyle.muted,
+                                fontFamily: activeFontMeta.bodyCss,
+                                fontSize: `${previewBodyPx}px`,
+                              }}
+                            >
+                              {activeSlide.body}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div
+                      className="pt-1.5 border-t flex items-center justify-between text-[9px] text-[#FBF9F5] shrink-0"
+                      style={{ borderColor: 'rgba(255,255,255,0.28)' }}
+                    >
+                      <span className="font-semibold truncate max-w-[150px]">{targetAccount}</span>
+                      <span className="font-mono font-semibold text-amber-400">
+                        {slides.length <= 1
+                          ? '4:5 STUDIO'
+                          : activeSlide.index === slides.length
+                            ? 'SIMPAN'
+                            : 'SWIPE →'}
+                      </span>
+                    </div>
+                  </div>
+                ) : hasActivePhoto && activeLayout === 'gallery-frame' ? (
+                  /* RENDER MODE 4: Bingkai Galeri — ala @pesona.indonesia / Personal Brand */
+                  <div className="relative z-10 h-full flex flex-col justify-between px-5 py-7 gap-1.5">
+                    <div
+                      className="flex items-center justify-between text-[9px] font-mono pb-1 border-b shrink-0"
+                      style={{ borderColor: themeStyle.border }}
+                    >
                       <span style={{ color: themeStyle.accent }}>
                         {slides.length > 1
                           ? `${String(activeSlide.index).padStart(2, '0')} / ${String(
@@ -1531,14 +1250,186 @@ export function CarouselStudioPreview({
                           : '4:5 FEATURE'}
                       </span>
                       <span style={{ color: themeStyle.muted }}>
-                        {slides.length > 1 ? activeSlide.label : 'FOTO TUNGGAL'}
+                        {slides.length > 1 ? activeSlide.label.toUpperCase() : 'FOTO TUNGGAL'}
+                      </span>
+                    </div>
+
+                    <div
+                      className={`flex-1 flex flex-col justify-between min-h-0 gap-2 ${
+                        activeTextPosition === 'top' ? 'flex-col-reverse' : ''
+                      }`}
+                    >
+                      <div className="bg-[#FDFBF7] p-2 pb-1.5 rounded shadow-md border border-stone-900/10 shrink-0">
+                        <div className="w-full h-[146px] overflow-hidden rounded-[2px]">
+                          <img
+                            src={activeConfig.imageDataUrl}
+                            alt={`Slide ${activeSlide.index}`}
+                            className={`w-full h-full object-cover ${focusClass}`}
+                          />
+                        </div>
+                        <div className="mt-1.5 flex items-center justify-between text-[7px] font-mono text-stone-600">
+                          <span className="font-semibold uppercase">{activeSlide.label}</span>
+                          <span className="text-stone-500 truncate max-w-[110px]">
+                            {targetAccount}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div
+                        className={`flex-1 flex flex-col justify-center min-h-0 space-y-1 ${previewAlignClass}`}
+                      >
+                        <h4
+                          className="font-bold"
+                          style={{
+                            color: themeStyle.text,
+                            fontFamily: activeFontMeta.headlineCss,
+                            fontSize: `${previewHeadlinePx}px`,
+                            lineHeight: activeFontMeta.leadingFactor,
+                          }}
+                        >
+                          {activeSlide.headline}
+                        </h4>
+                        {activeSlide.body && (
+                          <p
+                            className="leading-snug"
+                            style={{
+                              color: themeStyle.muted,
+                              fontFamily: activeFontMeta.bodyCss,
+                              fontSize: `${previewBodyPx}px`,
+                            }}
+                          >
+                            {activeSlide.body}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div
+                      className="pt-1.5 border-t flex items-center justify-between text-[9px] shrink-0"
+                      style={{ borderColor: themeStyle.border }}
+                    >
+                      <span className="font-semibold truncate max-w-[150px]">{targetAccount}</span>
+                      <span className="font-mono font-semibold" style={{ color: themeStyle.accent }}>
+                        {slides.length <= 1
+                          ? '4:5 STUDIO'
+                          : activeSlide.index === slides.length
+                            ? 'SIMPAN'
+                            : 'SWIPE →'}
+                      </span>
+                    </div>
+                  </div>
+                ) : hasActivePhoto && activeLayout === 'split-side' ? (
+                  /* RENDER MODE 5: Split Samping — ala @gnfi */
+                  <div className="relative z-10 h-full flex flex-col justify-between px-5 py-7 gap-2">
+                    <div
+                      className="flex items-center justify-between text-[9px] font-mono pb-1 border-b shrink-0"
+                      style={{ borderColor: themeStyle.border }}
+                    >
+                      <span style={{ color: themeStyle.accent }}>
+                        {slides.length > 1
+                          ? `${String(activeSlide.index).padStart(2, '0')} / ${String(
+                              slides.length
+                            ).padStart(2, '0')}`
+                          : '4:5 FEATURE'}
+                      </span>
+                      <span style={{ color: themeStyle.muted }}>
+                        {slides.length > 1 ? activeSlide.label.toUpperCase() : 'FOTO TUNGGAL'}
+                      </span>
+                    </div>
+
+                    <div className="flex-1 min-h-0 grid grid-cols-[45%_51%] justify-between gap-1 items-stretch">
+                      <div
+                        className="h-full overflow-hidden rounded-md border"
+                        style={{ borderColor: themeStyle.border }}
+                      >
+                        <img
+                          src={activeConfig.imageDataUrl}
+                          alt={`Slide ${activeSlide.index}`}
+                          className={`w-full h-full object-cover ${focusClass}`}
+                        />
+                      </div>
+
+                      <div className="h-full flex flex-col min-h-0">
+                        <div
+                          className="text-[32px] font-extrabold leading-none select-none opacity-20 shrink-0"
+                          style={{ color: themeStyle.accent }}
+                        >
+                          {String(activeSlide.index).padStart(2, '0')}
+                        </div>
+                        <div
+                          className={`flex-1 flex flex-col min-h-0 space-y-1 ${previewJustifyClass} ${previewAlignClass}`}
+                        >
+                          <p
+                            className="text-[7.5px] font-mono font-bold uppercase tracking-wider"
+                            style={{ color: themeStyle.accent }}
+                          >
+                            {activeSlide.label}
+                          </p>
+                          <h4
+                            className="font-bold"
+                            style={{
+                              color: themeStyle.text,
+                              fontFamily: activeFontMeta.headlineCss,
+                              fontSize: `${previewHeadlinePx}px`,
+                              lineHeight: activeFontMeta.leadingFactor,
+                            }}
+                          >
+                            {activeSlide.headline}
+                          </h4>
+                          {activeSlide.body && (
+                            <p
+                              className="leading-snug"
+                              style={{
+                                color: themeStyle.muted,
+                                fontFamily: activeFontMeta.bodyCss,
+                                fontSize: `${previewBodyPx}px`,
+                              }}
+                            >
+                              {activeSlide.body}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div
+                      className="pt-1.5 border-t flex items-center justify-between text-[9px] shrink-0"
+                      style={{ borderColor: themeStyle.border }}
+                    >
+                      <span className="font-semibold truncate max-w-[150px]">{targetAccount}</span>
+                      <span className="font-mono font-semibold" style={{ color: themeStyle.accent }}>
+                        {slides.length <= 1
+                          ? '4:5 STUDIO'
+                          : activeSlide.index === slides.length
+                            ? 'SIMPAN'
+                            : 'SWIPE →'}
+                      </span>
+                    </div>
+                  </div>
+                ) : hasActivePhoto &&
+                  (activeLayout === 'split-top' || activeLayout === 'split-bottom') ? (
+                  /* RENDER MODE 6 & 7: Split Atas & Teks Atas · Foto Bawah */
+                  <div className="relative z-10 h-full flex flex-col justify-between px-5 py-7 gap-2">
+                    <div
+                      className="flex items-center justify-between text-[9px] font-mono pb-1 border-b shrink-0"
+                      style={{ borderColor: themeStyle.border }}
+                    >
+                      <span style={{ color: themeStyle.accent }}>
+                        {slides.length > 1
+                          ? `${String(activeSlide.index).padStart(2, '0')} / ${String(
+                              slides.length
+                            ).padStart(2, '0')}`
+                          : '4:5 FEATURE'}
+                      </span>
+                      <span style={{ color: themeStyle.muted }}>
+                        {slides.length > 1 ? activeSlide.label.toUpperCase() : 'FOTO TUNGGAL'}
                       </span>
                     </div>
 
                     {activeLayout === 'split-top' ? (
                       <>
                         <div
-                          className="w-full h-[50%] shrink-0 overflow-hidden border"
+                          className="w-full h-[50%] shrink-0 overflow-hidden rounded-md border"
                           style={{ borderColor: themeStyle.border }}
                         >
                           <img
@@ -1548,10 +1439,10 @@ export function CarouselStudioPreview({
                           />
                         </div>
                         <div
-                          className={`flex-1 flex flex-col justify-center min-h-0 overflow-hidden space-y-1 ${previewAlignClass}`}
+                          className={`flex-1 flex flex-col justify-center min-h-0 space-y-1 ${previewAlignClass}`}
                         >
                           <h4
-                            className="font-bold line-clamp-3"
+                            className="font-bold"
                             style={{
                               fontFamily: activeFontMeta.headlineCss,
                               fontSize: `${previewHeadlinePx}px`,
@@ -1562,7 +1453,7 @@ export function CarouselStudioPreview({
                           </h4>
                           {activeSlide.body && (
                             <p
-                              className="leading-snug line-clamp-2"
+                              className="leading-snug"
                               style={{
                                 color: themeStyle.muted,
                                 fontFamily: activeFontMeta.bodyCss,
@@ -1576,34 +1467,49 @@ export function CarouselStudioPreview({
                       </>
                     ) : (
                       <>
-                        <div
-                          className={`flex-1 flex flex-col justify-center min-h-0 overflow-hidden space-y-1 ${previewAlignClass}`}
-                        >
-                          <h4
-                            className="font-bold line-clamp-3"
-                            style={{
-                              fontFamily: activeFontMeta.headlineCss,
-                              fontSize: `${previewHeadlinePx}px`,
-                              lineHeight: activeFontMeta.leadingFactor,
-                            }}
+                        <div className="flex-1 flex flex-col justify-center min-h-0">
+                          <div
+                            className={`relative pl-2.5 space-y-1 ${previewAlignClass}`}
                           >
-                            {activeSlide.headline}
-                          </h4>
-                          {activeSlide.body && (
+                            <div
+                              aria-hidden="true"
+                              className="absolute left-0 top-0.5 bottom-0.5 w-1 rounded-full"
+                              style={{ backgroundColor: themeStyle.accent }}
+                            />
                             <p
-                              className="leading-snug line-clamp-2"
+                              className="text-[7.5px] font-mono font-bold uppercase tracking-wider"
+                              style={{ color: themeStyle.accent }}
+                            >
+                              {activeSlide.index > 1 && title
+                                ? title.slice(0, 32)
+                                : activeSlide.label}
+                            </p>
+                            <h4
+                              className="font-bold"
                               style={{
-                                color: themeStyle.muted,
-                                fontFamily: activeFontMeta.bodyCss,
-                                fontSize: `${previewBodyPx}px`,
+                                fontFamily: activeFontMeta.headlineCss,
+                                fontSize: `${previewHeadlinePx}px`,
+                                lineHeight: activeFontMeta.leadingFactor,
                               }}
                             >
-                              {activeSlide.body}
-                            </p>
-                          )}
+                              {activeSlide.headline}
+                            </h4>
+                            {activeSlide.body && (
+                              <p
+                                className="leading-snug"
+                                style={{
+                                  color: themeStyle.muted,
+                                  fontFamily: activeFontMeta.bodyCss,
+                                  fontSize: `${previewBodyPx}px`,
+                                }}
+                              >
+                                {activeSlide.body}
+                              </p>
+                            )}
+                          </div>
                         </div>
                         <div
-                          className="w-full h-[49%] shrink-0 overflow-hidden border"
+                          className="w-full h-[47%] shrink-0 overflow-hidden rounded-md shadow-sm border"
                           style={{ borderColor: themeStyle.border }}
                         >
                           <img
@@ -1616,7 +1522,7 @@ export function CarouselStudioPreview({
                     )}
 
                     <div
-                      className="pt-1.5 pb-1 border-t flex items-center justify-between text-[10px] shrink-0"
+                      className="pt-1.5 border-t flex items-center justify-between text-[9px] shrink-0"
                       style={{ borderColor: themeStyle.border }}
                     >
                       <span className="font-semibold truncate max-w-[150px]">{targetAccount}</span>
@@ -1630,14 +1536,14 @@ export function CarouselStudioPreview({
                     </div>
                   </div>
                 ) : (
-                  /* RENDER MODE 3: Full Scrim Photo OR Typographic Editorial Card */
+                  /* RENDER MODE 8: Full Scrim Photo OR Typographic Editorial Card */
                   <div className="relative z-10 h-full flex flex-col justify-between px-6 py-7">
                     <div
-                      className="flex items-center justify-between text-[10px] font-mono pb-2 border-b shrink-0"
+                      className="flex items-center justify-between text-[9px] font-mono pb-1.5 border-b shrink-0"
                       style={{
                         borderColor:
                           hasActivePhoto && activeLayout === 'full-scrim'
-                            ? 'rgba(255,255,255,0.24)'
+                            ? activeOverlayPalette.hairline
                             : themeStyle.border,
                       }}
                     >
@@ -1645,7 +1551,7 @@ export function CarouselStudioPreview({
                         style={{
                           color:
                             hasActivePhoto && activeLayout === 'full-scrim'
-                              ? '#F59E0B'
+                              ? activeOverlayPalette.accent
                               : themeStyle.accent,
                         }}
                       >
@@ -1659,19 +1565,19 @@ export function CarouselStudioPreview({
                         style={{
                           color:
                             hasActivePhoto && activeLayout === 'full-scrim'
-                              ? 'rgba(245,245,244,0.82)'
+                              ? activeOverlayPalette.body
                               : themeStyle.muted,
                         }}
                       >
-                        {slides.length > 1 ? activeSlide.label : 'FOTO TUNGGAL'}
+                        {slides.length > 1 ? activeSlide.label.toUpperCase() : 'FOTO TUNGGAL'}
                       </span>
                     </div>
 
                     <div
-                      className={`flex-1 flex flex-col min-h-0 overflow-hidden py-2 ${previewJustifyClass} ${previewAlignClass}`}
+                      className={`flex-1 flex flex-col min-h-0 py-2 ${previewJustifyClass} ${previewAlignClass}`}
                     >
                       <div
-                        className="space-y-2"
+                        className="space-y-1.5"
                         style={{
                           transform:
                             activeTextOffsetPct !== 0
@@ -1680,8 +1586,12 @@ export function CarouselStudioPreview({
                         }}
                       >
                         <h4
-                          className="font-bold line-clamp-6"
+                          className="font-bold"
                           style={{
+                            color:
+                              hasActivePhoto && activeLayout === 'full-scrim'
+                                ? activeOverlayPalette.headline
+                                : themeStyle.text,
                             fontFamily: activeFontMeta.headlineCss,
                             fontSize: `${previewHeadlinePx}px`,
                             lineHeight: activeFontMeta.leadingFactor,
@@ -1691,11 +1601,11 @@ export function CarouselStudioPreview({
                         </h4>
                         {activeSlide.body && (
                           <p
-                            className="leading-snug line-clamp-5"
+                            className="leading-snug"
                             style={{
                               color:
                                 hasActivePhoto && activeLayout === 'full-scrim'
-                                  ? 'rgba(245,245,244,0.9)'
+                                  ? activeOverlayPalette.body
                                   : themeStyle.muted,
                               fontFamily: activeFontMeta.bodyCss,
                               fontSize: `${previewBodyPx}px`,
@@ -1708,12 +1618,16 @@ export function CarouselStudioPreview({
                     </div>
 
                     <div
-                      className="pt-2 border-t flex items-center justify-between text-[10px] shrink-0"
+                      className="pt-1.5 border-t flex items-center justify-between text-[9px] shrink-0"
                       style={{
                         borderColor:
                           hasActivePhoto && activeLayout === 'full-scrim'
-                            ? 'rgba(255,255,255,0.26)'
+                            ? activeOverlayPalette.hairline
                             : themeStyle.border,
+                        color:
+                          hasActivePhoto && activeLayout === 'full-scrim'
+                            ? activeOverlayPalette.headline
+                            : themeStyle.text,
                       }}
                     >
                       <span className="font-semibold truncate max-w-[150px]">{targetAccount}</span>
@@ -1722,7 +1636,7 @@ export function CarouselStudioPreview({
                         style={{
                           color:
                             hasActivePhoto && activeLayout === 'full-scrim'
-                              ? '#F59E0B'
+                              ? activeOverlayPalette.accent
                               : themeStyle.accent,
                         }}
                       >
@@ -2037,10 +1951,27 @@ export function CarouselStudioPreview({
                 {hasActivePhoto && (
                   <div className="space-y-2.5 pt-2 border-t border-stone-200">
                     <div>
-                      <p className="text-[11px] font-semibold text-stone-700 mb-1.5">
-                        Tata Letak Foto &amp; Teks:
-                      </p>
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                        <p className="text-[11px] font-semibold text-stone-700">Gaya Foto:</p>
+                        {postMode === 'carousel' && parsedSlides.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={handleAutoVariateLayouts}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-[#1E3A8A] bg-white border border-[#1E3A8A]/40 hover:bg-[#F4F0E8] cursor-pointer whitespace-nowrap"
+                          >
+                            <Wand2 className="w-3 h-3" aria-hidden="true" />
+                            <span>Variasi Gaya Otomatis</span>
+                          </button>
+                        )}
+                      </div>
+
+                      {autoVariationNotice && (
+                        <div className="mb-2 px-2.5 py-1.5 bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-800">
+                          {autoVariationNotice}
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap gap-1.5">
                         {LAYOUT_OPTIONS.map((opt) => {
                           const selected = activeLayout === opt.id;
                           return (
@@ -2050,7 +1981,7 @@ export function CarouselStudioPreview({
                               onClick={() =>
                                 updateSlideConfig(activeSlide.index, { layout: opt.id })
                               }
-                              className={`px-2 py-1.5 text-left border text-[11px] font-medium cursor-pointer transition-colors ${
+                              className={`px-2.5 py-1.5 text-left border text-[11px] font-medium cursor-pointer transition-colors whitespace-nowrap ${
                                 selected
                                   ? 'bg-[#1E3A8A] text-white border-[#1E3A8A]'
                                   : 'bg-white text-stone-700 border-stone-200 hover:border-stone-400'
@@ -2065,6 +1996,89 @@ export function CarouselStudioPreview({
                         {LAYOUT_OPTIONS.find((l) => l.id === activeLayout)?.hint}
                       </p>
                     </div>
+
+                    {(activeLayout === 'full-scrim' || activeLayout === 'bright-vignette') && (
+                      <div className="p-2.5 bg-white border border-stone-200 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[11px] font-semibold text-stone-600">
+                              Warna Gradasi:
+                            </span>
+                            {(Object.keys(OVERLAY_TONE_OPTIONS) as SlideOverlayTone[]).map(
+                              (toneKey) => {
+                                const tone = OVERLAY_TONE_OPTIONS[toneKey];
+                                const selected = activeOverlayTone === toneKey;
+                                return (
+                                  <button
+                                    key={toneKey}
+                                    type="button"
+                                    onClick={() =>
+                                      updateSlideConfig(activeSlide.index, {
+                                        overlayTone: toneKey,
+                                      })
+                                    }
+                                    className={`inline-flex items-center gap-1.5 px-2 py-0.5 text-[11px] border cursor-pointer ${
+                                      selected
+                                        ? 'border-[#1E3A8A] bg-[#F4F0E8] text-[#1E3A8A] font-semibold'
+                                        : 'border-stone-200 bg-white text-stone-600'
+                                    }`}
+                                  >
+                                    <span
+                                      aria-hidden="true"
+                                      className="w-2.5 h-2.5 border border-stone-400/50 inline-block"
+                                      style={{ backgroundColor: tone.swatch }}
+                                    />
+                                    <span>{tone.label}</span>
+                                  </button>
+                                );
+                              }
+                            )}
+                          </div>
+
+                          <label className="flex items-center gap-2 text-[11px] text-stone-700">
+                            <span className="font-semibold">Opacity:</span>
+                            <input
+                              type="range"
+                              min={0}
+                              max={100}
+                              step={2}
+                              value={Math.round(activeScrimOpacity * 100)}
+                              onChange={(e) =>
+                                updateSlideConfig(activeSlide.index, {
+                                  scrimOpacity: Number(e.target.value) / 100,
+                                })
+                              }
+                              className="w-24 accent-[#1E3A8A]"
+                            />
+                            <span className="font-mono tabular-nums w-9">
+                              {Math.round(activeScrimOpacity * 100)}%
+                            </span>
+                          </label>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-stone-100">
+                          <span className="text-[11px] font-semibold text-stone-600">
+                            Warna Teks:
+                          </span>
+                          {TEXT_TONE_OPTIONS.map((tOpt) => (
+                            <button
+                              key={tOpt.id}
+                              type="button"
+                              onClick={() =>
+                                updateSlideConfig(activeSlide.index, { textTone: tOpt.id })
+                              }
+                              className={`px-2 py-0.5 text-[11px] border cursor-pointer ${
+                                activeTextTone === tOpt.id
+                                  ? 'border-[#1E3A8A] bg-[#F4F0E8] text-[#1E3A8A] font-semibold'
+                                  : 'border-stone-200 bg-white text-stone-600'
+                              }`}
+                            >
+                              {tOpt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
 
                     <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                       <div className="flex items-center gap-1.5">
@@ -2092,27 +2106,6 @@ export function CarouselStudioPreview({
                           </button>
                         ))}
                       </div>
-
-                      {activeLayout === 'full-scrim' && (
-                        <label className="flex items-center gap-2 text-[11px] text-stone-700">
-                          <span className="font-semibold">Gelap Overlay:</span>
-                          <input
-                            type="range"
-                            min={15}
-                            max={85}
-                            value={Math.round(activeConfig.scrimOpacity * 100)}
-                            onChange={(e) =>
-                              updateSlideConfig(activeSlide.index, {
-                                scrimOpacity: Number(e.target.value) / 100,
-                              })
-                            }
-                            className="w-24 accent-[#1E3A8A]"
-                          />
-                          <span className="font-mono tabular-nums w-8">
-                            {Math.round(activeConfig.scrimOpacity * 100)}%
-                          </span>
-                        </label>
-                      )}
 
                       {activeLayout === 'clean-poster' && (
                         <label className="inline-flex items-center gap-1.5 text-[11px] text-stone-700 cursor-pointer">
@@ -2388,6 +2381,13 @@ export function CarouselStudioPreview({
                         <div className="flex items-center justify-between gap-2 mb-0.5">
                           <span className="text-[11px] font-mono font-semibold text-[#1E3A8A]">
                             {postMode === 'single' ? 'Foto Tunggal 4:5' : s.label}
+                            {rowConfig?.layout
+                              ? ` · ${
+                                  LAYOUT_OPTIONS.find(
+                                    (o) => o.id === normalizeSlideLayout(rowConfig.layout)
+                                  )?.label || 'Latar Penuh'
+                                }`
+                              : ''}
                             {rowConfig?.fontSizePct && rowConfig.fontSizePct !== 100
                               ? ` · Font ${rowConfig.fontSizePct}%`
                               : ''}

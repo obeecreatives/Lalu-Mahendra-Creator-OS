@@ -7,7 +7,27 @@ import './index.css';
 
 if (typeof window !== 'undefined') {
   initPWAInstallListener();
-  registerSW({ immediate: true });
+  if (import.meta.env.PROD) {
+    registerSW({ immediate: true });
+  } else if ('serviceWorker' in navigator) {
+    const devSwInjected = Boolean(document.getElementById('vite-plugin-pwa:register-dev-sw'));
+    if (devSwInjected) {
+      registerSW({ immediate: true });
+    } else {
+      void navigator.serviceWorker.getRegistrations().then((registrations) => {
+        for (const registration of registrations) {
+          const scriptUrl =
+            registration.active?.scriptURL ||
+            registration.waiting?.scriptURL ||
+            registration.installing?.scriptURL ||
+            '';
+          if (scriptUrl.includes('dev-sw.js')) {
+            void registration.unregister();
+          }
+        }
+      });
+    }
+  }
 }
 
 createRoot(document.getElementById('root')!).render(
