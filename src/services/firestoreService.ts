@@ -1076,6 +1076,7 @@ export async function saveTeleprompterRemoteState(
       mirrorX: Boolean(input.mirrorX),
       useCountdown: Boolean(input.useCountdown),
       cleanMode: Boolean(input.cleanMode),
+      hideVisualCues: Boolean(input.hideVisualCues),
       commandSeq: clampNum(Math.round(input.commandSeq), 0, 100000000),
       commandType: input.commandType,
       updatedByDevice: clampStr(input.updatedByDevice, 64) || 'device',

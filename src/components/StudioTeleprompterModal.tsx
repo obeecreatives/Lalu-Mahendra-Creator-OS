@@ -14,6 +14,7 @@ import {
   Download,
   Eye,
   EyeOff,
+  FileText,
   FlipHorizontal2,
   Loader2,
   Minus,
@@ -69,6 +70,7 @@ interface TeleprompterPrefs {
   textAlign: ScriptTextAlign;
   mirrorX: boolean;
   useCountdown: boolean;
+  hideVisualCues: boolean;
 }
 
 function loadPrefs(): TeleprompterPrefs {
@@ -79,6 +81,7 @@ function loadPrefs(): TeleprompterPrefs {
     textAlign: 'left',
     mirrorX: false,
     useCountdown: true,
+    hideVisualCues: true,
   };
   if (typeof window === 'undefined') return defaults;
   try {
@@ -110,10 +113,45 @@ function loadPrefs(): TeleprompterPrefs {
       mirrorX: typeof parsed.mirrorX === 'boolean' ? parsed.mirrorX : defaults.mirrorX,
       useCountdown:
         typeof parsed.useCountdown === 'boolean' ? parsed.useCountdown : defaults.useCountdown,
+      hideVisualCues:
+        typeof parsed.hideVisualCues === 'boolean'
+          ? parsed.hideVisualCues
+          : defaults.hideVisualCues,
     };
   } catch {
     return defaults;
   }
+}
+
+const VISUAL_CUE_KEYWORDS =
+  '(?:visual(?:\\s+cue)?|b-?roll|arahan(?:\\s+visual)?|shot(?:\\s+list)?|angle|kamera|camera|cut\\s*to|transisi|transition|teks\\s*layar|text\\s*on\\s*screen|on[-\\s]?screen|overlay|sfx|audio|musik|music|aksi|gestur|gesture|ekspresi|catatan|cue|inset|footage|framing)';
+
+export function stripVisualCuesForSpeech(rawText: string): string {
+  if (!rawText) return '';
+  const filtered = rawText
+    .replace(
+      new RegExp(`\\(\\s*${VISUAL_CUE_KEYWORDS}(?:\\s*[:\\-—]|\\s+)[^)]*\\)`, 'gi'),
+      ' '
+    )
+    .replace(
+      new RegExp(`\\[\\s*${VISUAL_CUE_KEYWORDS}(?:\\s*[:\\-—]|\\s+)[^\\]]*\\]`, 'gi'),
+      ' '
+    )
+    .replace(/\[\s*\d+\s*[-–—:]\s*\d+\s*(?:dtk|detik|sec|s|mnt|menit)?\s*\]/gi, ' ')
+    .replace(/\[\s*(?:hook|body|isi|cta|intro|outro)\s*\]/gi, ' ')
+    .replace(new RegExp(`^\\s*${VISUAL_CUE_KEYWORDS}\\s*[:\\-—].*$`, 'gim'), '');
+
+  return filtered
+    .split('\n')
+    .map((line) =>
+      line
+        .replace(/[ \t]{2,}/g, ' ')
+        .replace(/[ \t]+([.,!?;:])/g, '$1')
+        .trim()
+    )
+    .filter(Boolean)
+    .join('\n')
+    .trim();
 }
 
 const WIDTH_CLASS_MAP: Record<ColumnWidthPreset, string> = {
@@ -192,6 +230,7 @@ export function StudioTeleprompterModal({
   const [textAlign, setTextAlign] = useState<ScriptTextAlign>(initialPrefs.textAlign);
   const [mirrorX, setMirrorX] = useState(initialPrefs.mirrorX);
   const [useCountdown, setUseCountdown] = useState(initialPrefs.useCountdown);
+  const [hideVisualCues, setHideVisualCues] = useState(initialPrefs.hideVisualCues);
   const [markingStage, setMarkingStage] = useState(false);
   const [markedIds, setMarkedIds] = useState<Record<string, boolean>>({});
 
@@ -252,12 +291,13 @@ export function StudioTeleprompterModal({
           textAlign,
           mirrorX,
           useCountdown,
+          hideVisualCues,
         })
       );
     } catch {
       // ignore storage errors
     }
-  }, [speed, fontSize, widthPreset, textAlign, mirrorX, useCountdown]);
+  }, [speed, fontSize, widthPreset, textAlign, mirrorX, useCountdown, hideVisualCues]);
 
   // Initialize active index only when opening or changing initial target
   useEffect(() => {
@@ -332,6 +372,7 @@ export function StudioTeleprompterModal({
     mirrorX: false,
     useCountdown: true,
     cleanMode: false,
+    hideVisualCues: true,
   });
 
   latestSyncStateRef.current = {
@@ -346,6 +387,7 @@ export function StudioTeleprompterModal({
     mirrorX,
     useCountdown,
     cleanMode,
+    hideVisualCues,
   };
 
   const pushTabletStateToRemote = useCallback(
@@ -371,6 +413,7 @@ export function StudioTeleprompterModal({
         mirrorX: overrides?.mirrorX ?? s.mirrorX,
         useCountdown: overrides?.useCountdown ?? s.useCountdown,
         cleanMode: overrides?.cleanMode ?? s.cleanMode,
+        hideVisualCues: overrides?.hideVisualCues ?? s.hideVisualCues,
         commandSeq: remoteCommandSeqRef.current,
         commandType: 'none',
         updatedByDevice: tabletDeviceIdRef.current,
@@ -789,6 +832,9 @@ export function StudioTeleprompterModal({
         setMirrorX(remoteState.mirrorX);
         setUseCountdown(remoteState.useCountdown);
         setCleanMode(remoteState.cleanMode);
+        if (typeof remoteState.hideVisualCues === 'boolean') {
+          setHideVisualCues(remoteState.hideVisualCues);
+        }
 
         if (remoteState.commandSeq > remoteCommandSeqRef.current) {
           remoteCommandSeqRef.current = remoteState.commandSeq;
@@ -888,9 +934,24 @@ export function StudioTeleprompterModal({
     return unsubscribe;
   }, [isOpen, workspaceId]);
 
+  const spokenTexts = useMemo(() => {
+    if (!activeItem) return { hook: '', body: '', cta: '' };
+    const rawHook = activeItem.hook3s.trim();
+    const rawBody = activeItem.body30s.trim();
+    const rawCta = activeItem.cta15s.trim();
+    if (!hideVisualCues) {
+      return { hook: rawHook, body: rawBody, cta: rawCta };
+    }
+    return {
+      hook: stripVisualCuesForSpeech(rawHook),
+      body: stripVisualCuesForSpeech(rawBody),
+      cta: stripVisualCuesForSpeech(rawCta),
+    };
+  }, [activeItem, hideVisualCues]);
+
   const wordStats = useMemo(() => {
     if (!activeItem) return { words: 0, timeLabel: '~0d' };
-    const words = `${activeItem.hook3s} ${activeItem.body30s} ${activeItem.cta15s}`
+    const words = `${spokenTexts.hook} ${spokenTexts.body} ${spokenTexts.cta}`
       .trim()
       .split(/\s+/)
       .filter(Boolean).length;
@@ -898,7 +959,7 @@ export function StudioTeleprompterModal({
       words,
       timeLabel: formatSpeakingTime(words),
     };
-  }, [activeItem]);
+  }, [activeItem, spokenTexts]);
 
   const draftWordStats = useMemo(() => {
     const words = `${editDraft.hook3s} ${editDraft.body30s} ${editDraft.cta15s}`
@@ -1095,6 +1156,30 @@ export function StudioTeleprompterModal({
           >
             <FlipHorizontal2 className="w-3.5 h-3.5" aria-hidden="true" />
             <span className="hidden sm:inline">Mirror</span>
+          </button>
+
+          {/* Dialog Saja Toggle (Hide Visual/B-Roll Cues Non-Destructively) */}
+          <button
+            type="button"
+            onClick={() => {
+              setHideVisualCues((v) => {
+                const next = !v;
+                pushTabletStateToRemote({ hideVisualCues: next });
+                return next;
+              });
+            }}
+            title="Sembunyikan catatan (Visual: / B-Roll:) saat baca tanpa menghapus dari naskah asli"
+            aria-pressed={hideVisualCues}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs border cursor-pointer min-h-[36px] ${
+              hideVisualCues
+                ? 'bg-emerald-700 text-white border-emerald-500 font-semibold'
+                : 'bg-stone-900 text-stone-200 border-stone-700 hover:bg-stone-800'
+            }`}
+          >
+            <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+            <span className="hidden sm:inline">
+              {hideVisualCues ? 'Dialog Saja' : 'Tampil Visual'}
+            </span>
           </button>
 
           {/* Clean Reader Mode (Hide Toolbars on Tablet) */}
@@ -1450,7 +1535,9 @@ export function StudioTeleprompterModal({
           }}
         >
           <div
-            className={`mx-auto ${WIDTH_CLASS_MAP[widthPreset]} pt-[22vh] pb-[65vh] space-y-10`}
+            className={`mx-auto ${WIDTH_CLASS_MAP[widthPreset]} pt-[22vh] pb-[65vh] ${
+              hideVisualCues ? 'space-y-4' : 'space-y-10'
+            }`}
             style={{
               fontSize: `${fontSize}px`,
               lineHeight: 1.42,
@@ -1458,47 +1545,69 @@ export function StudioTeleprompterModal({
           >
             {/* Segment 1: 0-3s Hook */}
             <section ref={hookSectionRef} className="space-y-2">
-              <div
-                className={`text-xs font-mono uppercase tracking-widest text-amber-400 ${HEADER_ALIGN_CLASS[textAlign]}`}
-              >
-                [0–3 DETIK · HOOK PEMBUKA — NADA TEGAS TANPA BASA-BASI]
-              </div>
-              <p
-                className={`font-serif font-semibold text-amber-200 whitespace-pre-line ${PARAGRAPH_ALIGN_CLASS[textAlign]}`}
-              >
-                {activeItem.hook3s.trim() ||
-                  'Hook 0–3 detik belum diisi. Klik "Edit Naskah" di atas untuk menambahkan.'}
-              </p>
+              {!hideVisualCues && (
+                <div
+                  className={`text-xs font-mono uppercase tracking-widest text-amber-400 ${HEADER_ALIGN_CLASS[textAlign]}`}
+                >
+                  [0–3 DETIK · HOOK PEMBUKA — NADA TEGAS TANPA BASA-BASI]
+                </div>
+              )}
+              {(spokenTexts.hook || !activeItem.hook3s.trim()) && (
+                <p
+                  className={`font-serif font-semibold text-amber-200 whitespace-pre-line ${PARAGRAPH_ALIGN_CLASS[textAlign]}`}
+                >
+                  {spokenTexts.hook ||
+                    'Hook 0–3 detik belum diisi. Klik "Edit Naskah" di atas untuk menambahkan.'}
+                </p>
+              )}
             </section>
 
             {/* Segment 2: 3-35s Body */}
-            <section ref={bodySectionRef} className="space-y-2 pt-4 border-t border-stone-800/80">
-              <div
-                className={`text-xs font-mono uppercase tracking-widest text-stone-400 ${HEADER_ALIGN_CLASS[textAlign]}`}
-              >
-                [3–35 DETIK · ISI MATERI &amp; ARAHAN B-ROLL]
-              </div>
-              <p
-                className={`font-sans font-medium text-[#FAF8F5] whitespace-pre-line ${PARAGRAPH_ALIGN_CLASS[textAlign]}`}
-              >
-                {activeItem.body30s.trim() ||
-                  'Isi materi utama belum diisi. Klik "Edit Naskah" untuk menulis atau menyesuaikan kalimat.'}
-              </p>
+            <section
+              ref={bodySectionRef}
+              className={
+                hideVisualCues ? 'space-y-2 pt-1' : 'space-y-2 pt-4 border-t border-stone-800/80'
+              }
+            >
+              {!hideVisualCues && (
+                <div
+                  className={`text-xs font-mono uppercase tracking-widest text-stone-400 ${HEADER_ALIGN_CLASS[textAlign]}`}
+                >
+                  [3–35 DETIK · ISI MATERI &amp; ARAHAN B-ROLL]
+                </div>
+              )}
+              {(spokenTexts.body || !activeItem.body30s.trim()) && (
+                <p
+                  className={`font-sans font-medium text-[#FAF8F5] whitespace-pre-line ${PARAGRAPH_ALIGN_CLASS[textAlign]}`}
+                >
+                  {spokenTexts.body ||
+                    'Isi materi utama belum diisi. Klik "Edit Naskah" untuk menulis atau menyesuaikan kalimat.'}
+                </p>
+              )}
             </section>
 
             {/* Segment 3: 15s CTA */}
-            <section ref={ctaSectionRef} className="space-y-2 pt-4 border-t border-stone-800/80">
-              <div
-                className={`text-xs font-mono uppercase tracking-widest text-sky-400 ${HEADER_ALIGN_CLASS[textAlign]}`}
-              >
-                [15 DETIK AKHIR · INSIGHT &amp; CTA]
-              </div>
-              <p
-                className={`font-sans font-medium text-sky-100 whitespace-pre-line ${PARAGRAPH_ALIGN_CLASS[textAlign]}`}
-              >
-                {activeItem.cta15s.trim() ||
-                  'Simpan dan bagikan video ini ke tim atau rekan kreator Anda.'}
-              </p>
+            <section
+              ref={ctaSectionRef}
+              className={
+                hideVisualCues ? 'space-y-2 pt-1' : 'space-y-2 pt-4 border-t border-stone-800/80'
+              }
+            >
+              {!hideVisualCues && (
+                <div
+                  className={`text-xs font-mono uppercase tracking-widest text-sky-400 ${HEADER_ALIGN_CLASS[textAlign]}`}
+                >
+                  [15 DETIK AKHIR · INSIGHT &amp; CTA]
+                </div>
+              )}
+              {(spokenTexts.cta || !activeItem.cta15s.trim()) && (
+                <p
+                  className={`font-sans font-medium text-sky-100 whitespace-pre-line ${PARAGRAPH_ALIGN_CLASS[textAlign]}`}
+                >
+                  {spokenTexts.cta ||
+                    'Simpan dan bagikan video ini ke tim atau rekan kreator Anda.'}
+                </p>
+              )}
             </section>
 
             <div className="pt-8 text-center text-xs font-mono uppercase tracking-widest text-stone-500">

@@ -446,6 +446,7 @@
         "mirrorX": { "type": "boolean" },
         "useCountdown": { "type": "boolean" },
         "cleanMode": { "type": "boolean" },
+        "hideVisualCues": { "type": "boolean" },
         "commandSeq": { "type": "number" },
         "commandType": {
           "type": "string",

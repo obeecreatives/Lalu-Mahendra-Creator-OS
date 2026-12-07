@@ -107,7 +107,7 @@ service cloud.firestore {
       data.keys().hasOnly([
         'workspaceId', 'ownerId', 'activeItemId', 'activeItemTitle',
         'queueIndex', 'queueTotal', 'isPlaying', 'speed', 'fontSize',
-        'textAlign', 'mirrorX', 'useCountdown', 'cleanMode',
+        'textAlign', 'mirrorX', 'useCountdown', 'cleanMode', 'hideVisualCues',
         'commandSeq', 'commandType', 'updatedByDevice', 'updatedAt'
       ]) &&
       isValidId(data.workspaceId) &&
@@ -125,6 +125,7 @@ service cloud.firestore {
       data.mirrorX is bool &&
       data.useCountdown is bool &&
       data.cleanMode is bool &&
+      (!('hideVisualCues' in data) || data.hideVisualCues is bool) &&
       (data.commandSeq is int || data.commandSeq is float) && data.commandSeq >= 0 &&
       data.commandType in [
         'none', 'toggle-play', 'play', 'pause', 'reset',
@@ -380,8 +381,8 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly([
             'activeItemId', 'activeItemTitle', 'queueIndex', 'queueTotal',
             'isPlaying', 'speed', 'fontSize', 'textAlign', 'mirrorX',
-            'useCountdown', 'cleanMode', 'commandSeq', 'commandType',
-            'updatedByDevice', 'updatedAt'
+            'useCountdown', 'cleanMode', 'hideVisualCues', 'commandSeq',
+            'commandType', 'updatedByDevice', 'updatedAt'
           ]);
         allow delete: if isSignedIn() &&
           isValidId(workspaceId) &&

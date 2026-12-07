@@ -297,6 +297,7 @@ export interface TeleprompterRemoteState {
   mirrorX: boolean;
   useCountdown: boolean;
   cleanMode: boolean;
+  hideVisualCues?: boolean;
   commandSeq: number;
   commandType: TeleprompterRemoteCommand;
   updatedByDevice: string;

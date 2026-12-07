@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
   EyeOff,
+  FileText,
   FlipHorizontal2,
   Minus,
   Pause,
@@ -51,6 +52,7 @@ const DEFAULT_REMOTE_VIEW: Omit<
   mirrorX: false,
   useCountdown: true,
   cleanMode: false,
+  hideVisualCues: true,
   commandSeq: 0,
   commandType: 'none',
   updatedByDevice: 'remote-init',
@@ -145,6 +147,7 @@ export function TeleprompterRemoteController({
       mirrorX: current.mirrorX,
       useCountdown: current.useCountdown,
       cleanMode: current.cleanMode,
+      hideVisualCues: current.hideVisualCues ?? true,
       ...patch,
       commandSeq: nextSeq,
       commandType,
@@ -381,9 +384,24 @@ export function TeleprompterRemoteController({
           </div>
         </div>
 
-        {/* 5. Display Toggles: Layar Bersih, Mirror, Countdown & Alignment */}
+        {/* 5. Display Toggles: Dialog Saja, Layar Bersih, Mirror, Countdown & Alignment */}
         <div className="p-3 bg-[#161412] border border-stone-800 space-y-3">
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                void dispatchPatch({ hideVisualCues: !(current.hideVisualCues ?? true) })
+              }
+              className={`py-2.5 px-2 border text-xs font-semibold flex flex-col items-center justify-center gap-1 cursor-pointer ${
+                current.hideVisualCues ?? true
+                  ? 'bg-emerald-700 border-emerald-500 text-white'
+                  : 'bg-stone-900 border-stone-700 text-stone-300'
+              }`}
+            >
+              <FileText className="w-4 h-4" aria-hidden="true" />
+              <span>Dialog Saja</span>
+            </button>
+
             <button
               type="button"
               onClick={() => void dispatchPatch({ cleanMode: !current.cleanMode })}
