@@ -841,6 +841,7 @@ export function ContentStudioDrawer({
                 </div>
 
                 <CarouselStudioPreview
+                  projectKey={item?.id || form.title || 'draft-studio'}
                   outline={form.carouselOutline}
                   title={form.title}
                   targetAccount={form.targetAccount}

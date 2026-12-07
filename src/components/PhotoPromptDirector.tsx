@@ -5,6 +5,7 @@ import {
   requestPhotoPrompt,
   type BrollMotionStyle,
   type BrollPromptResult,
+  type FlowAnimationPack,
   type PhotoPromptFormat,
   type PhotoPromptResult,
 } from '../services/aiService';
@@ -69,7 +70,34 @@ const BROLL_MOTION_OPTIONS: Array<{
     label: 'Founder & Leader Authority Cut',
     desc: 'Suasana kantor, whiteboard & briefing strategis',
   },
+  {
+    id: 'poster-animate-lock-text',
+    label: 'Animasi Poster / Foto (Lock Teks)',
+    desc: 'Image-to-Video halus sambil menjaga teks poster tetap tajam',
+  },
+  {
+    id: 'frames-to-video-transition',
+    label: 'Transisi Start-to-End Frame (2 Gambar)',
+    desc: 'Menyambungkan 2 variasi gambar menjadi video klip mulus di Flow',
+  },
 ];
+
+function buildInstantFlowImageToVideoPack(
+  aspectRatio: string,
+  topicLabel?: string
+): FlowAnimationPack {
+  const ratio = aspectRatio === '16:9' || aspectRatio === '4:5' || aspectRatio === '1:1' ? aspectRatio : '9:16';
+  const cleanTopic = (topicLabel || '').trim();
+  const headlineClause = cleanTopic
+    ? `Keep all existing typography ("${cleanTopic}") completely crisp, static, and locked in place without warping or distortion.`
+    : 'Keep all existing typography completely crisp, static, and locked in place without warping or distortion.';
+
+  return {
+    animatePosterLockTextEn: `Subtle 5-second ${ratio} cinematic B-roll animation from this reference image: slow steady push-in camera movement, natural micro-motion in ambient rim-lighting reflections, floating subtle dust motes, and natural subject presence. ${headlineClause} Smooth realistic physics, no text flickering.`,
+    framesToVideoTransitionEn: `Smooth 5-second ${ratio} cinematic transition connecting the Start Frame to the End Frame: fluid camera push-in and natural visual continuity across the studio scene, consistent moody lighting and color grading, realistic motion physics, clean seamless blend.`,
+    cleanPlateRemoveTextEn: `Remove all text overlay and typography from this selected image while keeping the subject, studio lighting, background texture, and ${ratio} composition completely identical, clean plate ready for fast dynamic B-roll animation.`,
+  };
+}
 
 export function formatPromptPackForStorage(pack: PhotoPromptResult): string {
   const lines = [
@@ -216,6 +244,7 @@ export function PhotoPromptDirector({
   const [result, setResult] = useState<PhotoPromptResult | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [appliedToast, setAppliedToast] = useState<'photo' | 'broll' | null>(null);
+  const [showInstantFlowTemplates, setShowInstantFlowTemplates] = useState(true);
 
   useEffect(() => {
     setDirectorTab(initialDirectorTab);
@@ -399,6 +428,19 @@ export function PhotoPromptDirector({
         )
         .join('\n\n')
     : '';
+
+  const activePhotoFlowPack: FlowAnimationPack | null = result
+    ? result.flowAnimationPack ||
+      buildInstantFlowImageToVideoPack(
+        result.aspectRatioFlag,
+        result.posterHeadlineId || effectiveTitle
+      )
+    : null;
+
+  const instantBrollFlowPack = buildInstantFlowImageToVideoPack(
+    brollAspectRatio,
+    effectiveTitle
+  );
 
   const bodyContent = (
     <div className="space-y-4">
@@ -735,6 +777,94 @@ export function PhotoPromptDirector({
               </span>
             </button>
           </div>
+
+          <div className="p-3.5 bg-[#FBF9F5] border border-stone-200 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#1E3A8A]">
+                  Sudah Punya Gambar Jadi di Google Flow?
+                </p>
+                <p className="text-xs font-semibold text-stone-900">
+                  Template Cepat Gambar → Video Google Flow (Tanpa Generate Ulang)
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowInstantFlowTemplates((prev) => !prev)}
+                className="text-xs font-medium text-[#1E3A8A] hover:underline cursor-pointer whitespace-nowrap"
+              >
+                {showInstantFlowTemplates ? 'Sembunyikan Template' : 'Tampilkan 3 Template'}
+              </button>
+            </div>
+
+            {showInstantFlowTemplates && (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 pt-1">
+                {(
+                  [
+                    {
+                      key: 'instant-lock',
+                      title: '1. Animasi Poster (Lock Teks)',
+                      guide: 'Pilih 1 gambar poster → mode Adegan / Video → tempel prompt ini agar teks tetap tajam.',
+                      prompt: instantBrollFlowPack.animatePosterLockTextEn,
+                    },
+                    {
+                      key: 'instant-frames',
+                      title: '2. Transisi Start-to-End (2 Gambar)',
+                      guide: 'Masukkan gambar #1 (Start) & gambar #2 (End) di mode Adegan Google Flow.',
+                      prompt: instantBrollFlowPack.framesToVideoTransitionEn,
+                    },
+                    {
+                      key: 'instant-clean',
+                      title: '3. Hapus Teks (Clean Plate)',
+                      guide: 'Bersihkan teks poster sebelum dianimasikan cepat agar tidak ada huruf meleleh.',
+                      prompt: instantBrollFlowPack.cleanPlateRemoveTextEn,
+                    },
+                  ] as const
+                ).map((item) => (
+                  <div
+                    key={item.key}
+                    className="p-3 bg-white border border-stone-200 flex flex-col justify-between gap-2"
+                  >
+                    <div className="space-y-1">
+                      <p className="text-xs font-semibold text-stone-900">{item.title}</p>
+                      <p className="text-[11px] text-stone-600 leading-snug">{item.guide}</p>
+                      <p className="text-[11px] font-mono text-stone-700 bg-[#F4F0E8] border border-stone-200 p-2 leading-relaxed">
+                        {item.prompt}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => handleCopy(item.prompt, item.key)}
+                        className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-[#1E3A8A] bg-[#F4F0E8] hover:bg-stone-200/70 cursor-pointer whitespace-nowrap"
+                      >
+                        {copiedKey === item.key ? (
+                          <Check className="w-3 h-3" aria-hidden="true" />
+                        ) : (
+                          <Copy className="w-3 h-3" aria-hidden="true" />
+                        )}
+                        <span>{copiedKey === item.key ? 'Tersalin' : 'Salin'}</span>
+                      </button>
+                      <a
+                        href={GOOGLE_FLOW_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => handleCopy(item.prompt, `${item.key}-flow`)}
+                        className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-white bg-stone-900 hover:bg-stone-800 whitespace-nowrap"
+                      >
+                        <span>
+                          {copiedKey === `${item.key}-flow`
+                            ? 'Tersalin · Flow'
+                            : 'Salin & Buka Flow'}
+                        </span>
+                        <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                      </a>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </>
       )}
 
@@ -982,6 +1112,90 @@ export function PhotoPromptDirector({
               </ol>
             </div>
           </div>
+
+          {activePhotoFlowPack && (
+            <div className="p-4 bg-[#FBF9F5] border border-stone-300 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#1E3A8A]">
+                    Workflow Gambar → Video
+                  </p>
+                  <h5 className="text-xs sm:text-sm font-semibold text-stone-900">
+                    Lanjutan Google Flow: Animasi Gambar Jadi Video B-Roll
+                  </h5>
+                </div>
+                <span className="text-[11px] font-mono tabular-nums text-stone-500">
+                  Rasio {result.aspectRatioFlag} · 3 Prompt Siap Tempel
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+                {(
+                  [
+                    {
+                      key: 'flow-anim-lock',
+                      label: 'Animasi Poster Lock Teks',
+                      hint: 'Gunakan pada 1 gambar poster terpilih di Google Flow agar gerak halus dan tipografi tetap terkunci.',
+                      prompt: activePhotoFlowPack.animatePosterLockTextEn,
+                    },
+                    {
+                      key: 'flow-anim-frames',
+                      label: 'Transisi Start-to-End Frame (2 Gambar)',
+                      hint: 'Sambungkan 2 variasi gambar di mode Adegan / Frames to Video menjadi transisi 5 detik.',
+                      prompt: activePhotoFlowPack.framesToVideoTransitionEn,
+                    },
+                    {
+                      key: 'flow-anim-clean',
+                      label: 'Hapus Teks untuk B-Roll Polos',
+                      hint: 'Buat versi gambar bersih tanpa teks terlebih dahulu sebelum dianimasikan lebih dinamis.',
+                      prompt: activePhotoFlowPack.cleanPlateRemoveTextEn,
+                    },
+                  ] as const
+                ).map((item) => (
+                  <div
+                    key={item.key}
+                    className="p-3 bg-white border border-stone-200 flex flex-col justify-between gap-2.5"
+                  >
+                    <div className="space-y-1">
+                      <p className="text-xs font-semibold text-stone-900">{item.label}</p>
+                      <p className="text-[11px] text-stone-600 leading-snug">{item.hint}</p>
+                      <p className="text-[11px] font-mono text-stone-800 bg-[#F4F0E8] border border-stone-200 p-2 leading-relaxed">
+                        {item.prompt}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleCopy(item.prompt, item.key)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-[#1E3A8A] bg-[#F4F0E8] hover:bg-stone-200/70 cursor-pointer whitespace-nowrap"
+                      >
+                        {copiedKey === item.key ? (
+                          <Check className="w-3 h-3" aria-hidden="true" />
+                        ) : (
+                          <Copy className="w-3 h-3" aria-hidden="true" />
+                        )}
+                        <span>{copiedKey === item.key ? 'Tersalin' : 'Salin'}</span>
+                      </button>
+                      <a
+                        href={GOOGLE_FLOW_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => handleCopy(item.prompt, `${item.key}-open`)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-white bg-stone-900 hover:bg-stone-800 whitespace-nowrap"
+                      >
+                        <span>
+                          {copiedKey === `${item.key}-open`
+                            ? 'Tersalin & Buka Flow'
+                            : 'Salin & Buka Flow'}
+                        </span>
+                        <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                      </a>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 

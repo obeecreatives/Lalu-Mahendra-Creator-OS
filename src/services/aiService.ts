@@ -221,6 +221,12 @@ export async function requestPostDiagnosis(params: {
 
 export type PhotoPromptFormat = 'carousel-4x5' | 'reels-9x16' | 'product-studio';
 
+export interface FlowAnimationPack {
+  animatePosterLockTextEn: string;
+  framesToVideoTransitionEn: string;
+  cleanPlateRemoveTextEn: string;
+}
+
 export interface PhotoPromptResult {
   formatSpec: string;
   aspectRatioFlag: string;
@@ -231,13 +237,16 @@ export interface PhotoPromptResult {
   negativePromptEn: string;
   combinedReadyPrompt: string;
   geminiFlowGuideId: string[];
+  flowAnimationPack?: FlowAnimationPack;
 }
 
 export type BrollMotionStyle =
   | 'dynamic-reels-cut'
   | 'product-macro-motion'
   | 'studio-bts-documentary'
-  | 'founder-authority-cut';
+  | 'founder-authority-cut'
+  | 'poster-animate-lock-text'
+  | 'frames-to-video-transition';
 
 export interface BrollClipPrompt {
   sceneOrder: number;

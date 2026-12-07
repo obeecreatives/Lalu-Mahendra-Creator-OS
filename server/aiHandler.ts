@@ -73,7 +73,9 @@ export type BrollMotionStyle =
   | 'dynamic-reels-cut'
   | 'product-macro-motion'
   | 'studio-bts-documentary'
-  | 'founder-authority-cut';
+  | 'founder-authority-cut'
+  | 'poster-animate-lock-text'
+  | 'frames-to-video-transition';
 
 export interface AiPhotoPromptInput {
   action: 'photo-prompt';
@@ -1759,7 +1761,11 @@ ATURAN OUTPUT WAJIB:
 2. "posterHeadlineId", "posterSubtextId", "posterBadgeId": WAJIB berbahasa Indonesia yang tajam, singkat, dan menjual untuk teks poster.
 3. "negativePromptEn": Daftar kata kunci pengecualian dalam bahasa Inggris agar hasil Gemini/Google Flow bersih dari artefak AI.
 4. "combinedReadyPrompt": Satu blok siap tempel (1-klik) ke Aplikasi Gemini / Google Flow yang menggabungkan mainPromptEn + rasio aspek (${selectedFormat.ratio}) + teks poster Indonesia persis dalam tanda kutip + instruksi "Avoid: ..." dari negativePromptEn.
-5. "geminiFlowGuideId": 3 poin panduan singkat berbahasa Indonesia cara mengeksekusi prompt ini di Aplikasi Gemini / Google Flow (termasuk tips unggah foto referensi jika ada referensi karya studio).`;
+5. "geminiFlowGuideId": 3 poin panduan singkat berbahasa Indonesia cara mengeksekusi prompt ini di Aplikasi Gemini / Google Flow (termasuk tips unggah foto referensi jika ada referensi karya studio).
+6. "flowAnimationPack": 3 prompt lanjutan Google Flow siap tempel untuk mengubah gambar hasil ini menjadi video B-Roll:
+   - "animatePosterLockTextEn": prompt Image-to-Video / Frames-to-Video 5 detik dengan gerakan kamera sangat halus (slow push-in + subtle human/light micro-motion) yang WAJIB mengunci semua tipografi teks Indonesia ("Keep all existing white/dark Indonesian typography completely crisp, static, and locked in place without distortion").
+   - "framesToVideoTransitionEn": prompt mode Adegan / Frames to Video untuk menyambungkan 2 variasi gambar (Start Frame -> End Frame) secara mulus dalam 5 detik.
+   - "cleanPlateRemoveTextEn": prompt singkat menghapus teks overlay dari gambar terpilih agar siap dianimasikan sebagai B-Roll polos berkecepatan tinggi.`;
 
     const buildNormalizedPhotoPrompt = (raw: Record<string, unknown>) => {
       const mainPromptEn = String(raw.mainPromptEn || '').trim();
@@ -1778,6 +1784,23 @@ ATURAN OUTPUT WAJIB:
         .filter(Boolean)
         .slice(0, 4);
 
+      const rawFlowPack =
+        raw.flowAnimationPack && typeof raw.flowAnimationPack === 'object'
+          ? (raw.flowAnimationPack as Record<string, unknown>)
+          : {};
+
+      const flowAnimationPack = {
+        animatePosterLockTextEn:
+          String(rawFlowPack.animatePosterLockTextEn || '').trim() ||
+          `Subtle 5-second ${selectedFormat.ratio} cinematic B-roll animation from this reference frame: slow steady push-in camera movement, natural micro-motion in lighting reflections, floating ambient dust motes, and subtle realistic subject/material presence. Keep all existing typography ("${posterHeadlineId || title}") completely crisp, static, and locked in place without warping or distortion. Smooth natural physics.`,
+        framesToVideoTransitionEn:
+          String(rawFlowPack.framesToVideoTransitionEn || '').trim() ||
+          `Smooth 5-second ${selectedFormat.ratio} cinematic transition connecting the Start Frame to the End Frame: fluid camera push-in and natural continuity across the studio scene, consistent moody lighting and color grading, realistic motion physics, no flickering text.`,
+        cleanPlateRemoveTextEn:
+          String(rawFlowPack.cleanPlateRemoveTextEn || '').trim() ||
+          `Remove all text overlay and typography from this selected image while keeping the subject, studio lighting, background texture, and ${selectedFormat.ratio} composition completely identical, clean plate ready for dynamic B-roll animation.`,
+      };
+
       return {
         formatSpec: String(raw.formatSpec || selectedFormat.label).trim(),
         aspectRatioFlag: selectedFormat.ratio,
@@ -1788,6 +1811,7 @@ ATURAN OUTPUT WAJIB:
         negativePromptEn,
         combinedReadyPrompt,
         geminiFlowGuideId,
+        flowAnimationPack,
       };
     };
 
@@ -1837,6 +1861,19 @@ ATURAN OUTPUT WAJIB:
                 items: { type: Type.STRING },
                 description: '3 poin panduan praktis di Aplikasi Gemini / Google Flow.',
               },
+              flowAnimationPack: {
+                type: Type.OBJECT,
+                properties: {
+                  animatePosterLockTextEn: { type: Type.STRING },
+                  framesToVideoTransitionEn: { type: Type.STRING },
+                  cleanPlateRemoveTextEn: { type: Type.STRING },
+                },
+                required: [
+                  'animatePosterLockTextEn',
+                  'framesToVideoTransitionEn',
+                  'cleanPlateRemoveTextEn',
+                ],
+              },
             },
             required: [
               'formatSpec',
@@ -1847,6 +1884,7 @@ ATURAN OUTPUT WAJIB:
               'negativePromptEn',
               'combinedReadyPrompt',
               'geminiFlowGuideId',
+              'flowAnimationPack',
             ],
           },
         },
@@ -1866,7 +1904,12 @@ ATURAN OUTPUT WAJIB:
     "tips 1 cara pilih rasio atau mode gambar di Gemini / Google Flow",
     "tips 2 cara memakai referensi foto studio jika ada",
     "tips 3 cara verifikasi keterbacaan teks Indonesia"
-  ]
+  ],
+  "flowAnimationPack": {
+    "animatePosterLockTextEn": "5-second subtle Image-to-Video prompt locking poster typography crisp and static",
+    "framesToVideoTransitionEn": "5-second Start-to-End Frame transition prompt for Google Flow Adegan",
+    "cleanPlateRemoveTextEn": "Remove text overlay prompt keeping subject and lighting identical"
+  }
 }`,
       },
     }).then((res) => buildNormalizedPhotoPrompt(res as Record<string, unknown>));
@@ -1900,6 +1943,10 @@ ATURAN OUTPUT WAJIB:
         'Authentic creative agency behind-the-scenes documentary style: handheld shoulder movement, creative director inspecting prints/lighting gear, and candid studio team collaboration.',
       'founder-authority-cut':
         'Executive & practitioner leadership atmosphere: clean architectural framing, boardroom/workspace storytelling, strategic whiteboard/briefing shots, and poised shallow-depth-of-field motion.',
+      'poster-animate-lock-text':
+        'Google Flow Image-to-Video for existing poster/cover images with baked-in text: prioritize gentle slow push-in, subtle human blinking/breathing, soft ambient rim-light shimmer, and explicit "keep all existing typography crisp, static, and locked in place without distortion".',
+      'frames-to-video-transition':
+        'Google Flow Adegan Start-to-End Frame morphing: design sequential visual bridges connecting 2 reference images (e.g., portrait to workspace/product setup) with smooth camera pull-back/push-in and continuous lighting.',
     };
     const selectedMotionStyle: BrollMotionStyle =
       payload.motionStyle && payload.motionStyle in motionGuideMap
