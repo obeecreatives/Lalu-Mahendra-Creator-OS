@@ -14,6 +14,7 @@ import {
   Pause,
   Play,
   Plus,
+  QrCode,
   RotateCcw,
   RotateCw,
   Smartphone,
@@ -21,6 +22,7 @@ import {
   Wifi,
   X,
 } from 'lucide-react';
+import { QrScannerOverlay } from './QrScannerOverlay';
 import {
   saveTeleprompterRemoteState,
   subscribeTeleprompterRemote,
@@ -34,6 +36,7 @@ import type {
 interface TeleprompterRemoteControllerProps {
   isOpen: boolean;
   workspaceId: string;
+  onSwitchWorkspace?: (workspaceId: string) => void;
   onClose: () => void;
 }
 
@@ -61,12 +64,15 @@ const DEFAULT_REMOTE_VIEW: Omit<
 export function TeleprompterRemoteController({
   isOpen,
   workspaceId,
+  onSwitchWorkspace,
   onClose,
 }: TeleprompterRemoteControllerProps) {
   const [remoteState, setRemoteState] = useState<TeleprompterRemoteState | null>(null);
   const [connected, setConnected] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [sendingCmd, setSendingCmd] = useState(false);
+  const [qrScannerOpen, setQrScannerOpen] = useState(false);
+  const [scanSuccessNotice, setScanSuccessNotice] = useState<string | null>(null);
 
   const deviceIdRef = useRef(
     `remote-${Math.random().toString(36).slice(2, 8)}`
@@ -196,21 +202,49 @@ export function TeleprompterRemoteController({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Tutup remote teleprompter"
-          className="inline-flex items-center gap-1.5 px-3 py-2 text-xs text-stone-300 hover:text-white border border-stone-700 hover:bg-stone-800 cursor-pointer shrink-0"
-        >
-          <X className="w-4 h-4" aria-hidden="true" />
-          <span>Tutup</span>
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setQrScannerOpen(true)}
+            title="Scan QR Code Remote langsung pakai kamera di dalam aplikasi"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-[#1E3A8A] text-white hover:bg-[#172D6B] cursor-pointer"
+          >
+            <QrCode className="w-4 h-4" aria-hidden="true" />
+            <span>Scan QR</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Tutup remote teleprompter"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs text-stone-300 hover:text-white border border-stone-700 hover:bg-stone-800 cursor-pointer"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
+            <span>Tutup</span>
+          </button>
+        </div>
       </header>
 
       <main className="flex-1 w-full max-w-lg mx-auto p-4 space-y-4 pb-10">
+        {scanSuccessNotice && (
+          <div className="p-3 bg-emerald-950/70 border border-emerald-700 text-xs text-emerald-200">
+            {scanSuccessNotice}
+          </div>
+        )}
+
         {!hasActiveSession && (
-          <div className="p-3.5 bg-amber-950/50 border border-amber-700/70 text-xs text-amber-100 leading-relaxed">
-            Buka <strong>Studio Teleprompter</strong> di tablet/komputer Anda dengan akun yang sama (<strong>Batching &amp; Jadwal → Buka Teleprompter</strong>). Begitu terbuka, tombol di HP ini langsung mengendalikan layar tablet secara real-time.
+          <div className="p-3.5 bg-amber-950/50 border border-amber-700/70 space-y-2.5 text-xs text-amber-100 leading-relaxed">
+            <p>
+              Buka <strong>Studio Teleprompter</strong> di tablet/komputer Anda (<strong>Batching &amp; Jadwal → Buka Teleprompter</strong>). Jika memakai akun Google yang sama, HP ini langsung terhubung otomatis—atau tekan tombol di bawah untuk scan QR dari layar Tablet.
+            </p>
+            <button
+              type="button"
+              onClick={() => setQrScannerOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-[#1E3A8A] text-white hover:bg-[#172D6B] cursor-pointer"
+            >
+              <QrCode className="w-4 h-4" aria-hidden="true" />
+              <span>Scan QR di Layar Tablet</span>
+            </button>
           </div>
         )}
 
@@ -525,6 +559,22 @@ export function TeleprompterRemoteController({
           </button>
         </div>
       </main>
+
+      <QrScannerOverlay
+        isOpen={qrScannerOpen}
+        fallbackWorkspaceId={workspaceId}
+        onClose={() => setQrScannerOpen(false)}
+        onDetectedWorkspace={(scannedWs) => {
+          setQrScannerOpen(false);
+          if (onSwitchWorkspace) {
+            onSwitchWorkspace(scannedWs);
+          }
+          setScanSuccessNotice(
+            'QR Code berhasil dipindai. Remote tersambung ke Teleprompter Tablet.'
+          );
+          window.setTimeout(() => setScanSuccessNotice(null), 4000);
+        }}
+      />
     </div>
   );
 }

@@ -1238,6 +1238,9 @@ export default function App() {
       <TeleprompterRemoteController
         isOpen={remoteControllerOpen && Boolean(remoteTargetWorkspaceId)}
         workspaceId={remoteTargetWorkspaceId}
+        onSwitchWorkspace={(scannedWorkspaceId) => {
+          setRemoteRequestedWorkspaceId(scannedWorkspaceId);
+        }}
         onClose={() => {
           setRemoteControllerOpen(false);
           setRemoteRequestedWorkspaceId('');

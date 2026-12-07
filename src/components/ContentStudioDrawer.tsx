@@ -1012,6 +1012,12 @@ export function ContentStudioDrawer({
                   title={form.title}
                   targetAccount={form.targetAccount}
                   seoCaption={form.seoCaption}
+                  pillar={PILLAR_META[form.pillar].label}
+                  researchSource={form.researchSource}
+                  researchInsight={form.researchInsight}
+                  hook3s={form.hook3s}
+                  body30s={form.body30s}
+                  cta15s={form.cta15s}
                   isSavedItem={Boolean(item?.id)}
                   autoSaveStatus={autoSaveStatus}
                   onChangeOutline={(nextOutline) =>

@@ -10,17 +10,22 @@ import {
   AlignCenter,
   AlignLeft,
   AlignRight,
+  BookOpenCheck,
   Check,
   Copy,
   Download,
+  ExternalLink,
   Eye,
   ImagePlus,
   Images,
   Layers,
+  Loader2,
   PenLine,
   Plus,
+  Sparkles,
   Trash2,
 } from 'lucide-react';
+import { requestSlideSubtitles, type BenchmarkSource } from '../services/aiService';
 import type { TargetAccount } from '../types/creator';
 import {
   loadPersistedSlideStudio,
@@ -790,6 +795,12 @@ interface CarouselStudioPreviewProps {
   title: string;
   targetAccount: TargetAccount;
   seoCaption: string;
+  pillar?: string;
+  researchSource?: string;
+  researchInsight?: string;
+  hook3s?: string;
+  body30s?: string;
+  cta15s?: string;
   onChangeOutline?: (nextOutline: string) => void;
   autoSaveStatus?: 'idle' | 'pending' | 'saving' | 'saved' | 'error';
   isSavedItem?: boolean;
@@ -801,6 +812,12 @@ export function CarouselStudioPreview({
   title,
   targetAccount,
   seoCaption,
+  pillar,
+  researchSource,
+  researchInsight,
+  hook3s,
+  body30s,
+  cta15s,
   onChangeOutline,
   autoSaveStatus = 'idle',
   isSavedItem = false,
@@ -816,6 +833,13 @@ export function CarouselStudioPreview({
   const [slideConfigs, setSlideConfigs] = useState<Record<number, SlideVisualConfig>>({});
   const [isDragOver, setIsDragOver] = useState(false);
   const [hydratedKey, setHydratedKey] = useState<string | null>(null);
+  const [generatingSubtitlesMode, setGeneratingSubtitlesMode] = useState<
+    'single' | 'fill-empty' | 'all' | null
+  >(null);
+  const [subtitlesError, setSubtitlesError] = useState<string | null>(null);
+  const [slideBasisNotes, setSlideBasisNotes] = useState<Record<number, string>>({});
+  const [subtitlesResearchSummary, setSubtitlesResearchSummary] = useState<string | null>(null);
+  const [subtitlesSources, setSubtitlesSources] = useState<BenchmarkSource[]>([]);
 
   const singleFileInputRef = useRef<HTMLInputElement | null>(null);
   const batchFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -830,6 +854,10 @@ export function CarouselStudioPreview({
   useEffect(() => {
     let active = true;
     setHydratedKey(null);
+    setSubtitlesError(null);
+    setSlideBasisNotes({});
+    setSubtitlesResearchSummary(null);
+    setSubtitlesSources([]);
     void loadPersistedSlideStudio(effectiveProjectKey).then((saved) => {
       if (!active) return;
       if (saved) {
@@ -1027,8 +1055,76 @@ export function CarouselStudioPreview({
       return shifted;
     });
 
+    setSlideBasisNotes((prev) => {
+      const shifted: Record<number, string> = {};
+      Object.entries(prev).forEach(([k, note]) => {
+        const num = Number(k);
+        if (num < targetIndex) {
+          shifted[num] = note;
+        } else if (num > targetIndex) {
+          shifted[num - 1] = note;
+        }
+      });
+      return shifted;
+    });
+
     onChangeOutline(serializeCarouselOutline(filtered));
     setSelectedIdx((prevIdx) => Math.max(0, Math.min(prevIdx, filtered.length - 1)));
+  };
+
+  const handleGenerateSubtitles = async (mode: 'single' | 'fill-empty' | 'all') => {
+    if (!onChangeOutline || parsedSlides.length === 0) return;
+    setGeneratingSubtitlesMode(mode);
+    setSubtitlesError(null);
+
+    try {
+      const res = await requestSlideSubtitles({
+        title,
+        pillar,
+        targetAccount,
+        researchSource,
+        researchInsight,
+        hook3s,
+        body30s,
+        cta15s,
+        mode,
+        targetSlideIndex: activeSlide?.index,
+        slides: parsedSlides.map((s) => ({
+          index: s.index,
+          label: s.label,
+          headline: s.headline,
+          body: s.body,
+        })),
+      });
+
+      const byIndex = new Map(res.slides.map((item) => [item.index, item]));
+      const nextSlides = parsedSlides.map((s) => {
+        const generated = byIndex.get(s.index);
+        return generated ? { ...s, body: generated.subtext } : s;
+      });
+
+      onChangeOutline(serializeCarouselOutline(nextSlides));
+
+      setSlideBasisNotes((prev) => {
+        const next = { ...prev };
+        for (const item of res.slides) {
+          if (item.basisNote) {
+            next[item.index] = item.basisNote;
+          }
+        }
+        return next;
+      });
+      setSubtitlesResearchSummary(res.researchSummaryId || null);
+      setSubtitlesSources(res.sources || []);
+    } catch (err) {
+      setSubtitlesError(
+        err instanceof Error
+          ? err.message
+          : 'Gagal meracik subteks berbasis riset. Silakan coba lagi.'
+      );
+    } finally {
+      setGeneratingSubtitlesMode(null);
+    }
   };
 
   const handleCanvasDrop = (e: DragEvent<HTMLDivElement>) => {
@@ -1758,9 +1854,66 @@ export function CarouselStudioPreview({
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-semibold text-stone-600 mb-1">
-                        Subteks / Penjelasan (Opsional)
-                      </label>
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                        <label className="block text-[11px] font-semibold text-stone-600">
+                          Subteks / Penjelasan (Opsional)
+                        </label>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={
+                              generatingSubtitlesMode !== null || !activeSlide.headline.trim()
+                            }
+                            onClick={() => void handleGenerateSubtitles('single')}
+                            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-[#1E3A8A] bg-[#F4F0E8] border border-[#1E3A8A]/30 hover:bg-[#EAE3D5] disabled:opacity-50 cursor-pointer"
+                          >
+                            {generatingSubtitlesMode === 'single' ? (
+                              <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+                            ) : (
+                              <Sparkles className="w-3 h-3" aria-hidden="true" />
+                            )}
+                            <span>
+                              {generatingSubtitlesMode === 'single'
+                                ? 'Meracik...'
+                                : activeSlide.body.trim()
+                                  ? `Regenerate Subteks ${activeSlide.label}`
+                                  : `Generate Subteks ${activeSlide.label}`}
+                            </span>
+                          </button>
+
+                          {postMode === 'carousel' &&
+                            parsedSlides.length > 1 &&
+                            (() => {
+                              const emptyCount = parsedSlides.filter((s) => !s.body.trim()).length;
+                              const targetMode = emptyCount > 0 ? 'fill-empty' : 'all';
+                              const isLoadingBatch =
+                                generatingSubtitlesMode === 'fill-empty' ||
+                                generatingSubtitlesMode === 'all';
+                              return (
+                                <button
+                                  type="button"
+                                  disabled={generatingSubtitlesMode !== null}
+                                  onClick={() => void handleGenerateSubtitles(targetMode)}
+                                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-stone-700 bg-white border border-stone-300 hover:bg-stone-50 disabled:opacity-50 cursor-pointer"
+                                >
+                                  {isLoadingBatch ? (
+                                    <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+                                  ) : (
+                                    <Sparkles className="w-3 h-3 text-amber-600" aria-hidden="true" />
+                                  )}
+                                  <span>
+                                    {isLoadingBatch
+                                      ? 'Melengkapi...'
+                                      : emptyCount > 0
+                                        ? `Lengkapi ${emptyCount} Slide Kosong`
+                                        : 'Regenerate Semua Slide'}
+                                  </span>
+                                </button>
+                              );
+                            })()}
+                        </div>
+                      </div>
+
                       <textarea
                         rows={2}
                         maxLength={400}
@@ -1770,9 +1923,58 @@ export function CarouselStudioPreview({
                             body: e.target.value,
                           })
                         }
-                        placeholder="Kosongkan jika slide hanya memakai Headline..."
+                        placeholder="Kosongkan jika slide hanya memakai Headline, atau klik Generate Subteks berbasis riset..."
                         className="w-full px-3 py-1.5 bg-[#FBF9F5] border border-stone-300 text-xs text-stone-800 focus:outline-none focus:border-[#1E3A8A]"
                       />
+
+                      {subtitlesError && (
+                        <div className="mt-2 p-2 bg-red-50 border border-red-200 text-[11px] text-red-800">
+                          {subtitlesError}
+                        </div>
+                      )}
+
+                      {(slideBasisNotes[activeSlide.index] || subtitlesResearchSummary) && (
+                        <div className="mt-2 p-2.5 bg-[#FBF9F5] border border-stone-200 space-y-1">
+                          <div className="flex items-start gap-1.5 text-[11px] text-stone-700">
+                            <BookOpenCheck
+                              className="w-3.5 h-3.5 text-[#1E3A8A] shrink-0 mt-0.5"
+                              aria-hidden="true"
+                            />
+                            <div className="space-y-0.5">
+                              {slideBasisNotes[activeSlide.index] && (
+                                <p>
+                                  <span className="font-semibold text-stone-900">
+                                    Dasar Riset &amp; Praktisi ({activeSlide.label}):
+                                  </span>{' '}
+                                  {slideBasisNotes[activeSlide.index]}
+                                </p>
+                              )}
+                              {subtitlesResearchSummary && (
+                                <p className="text-[10px] text-stone-500">
+                                  Ringkasan pijakan: {subtitlesResearchSummary}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                          {subtitlesSources.length > 0 && (
+                            <div className="pl-5 flex flex-wrap gap-x-3 gap-y-1 pt-0.5">
+                              {subtitlesSources.map((src) => (
+                                <a
+                                  key={src.url}
+                                  href={src.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 text-[10px] text-[#1E3A8A] hover:underline max-w-[230px] truncate"
+                                  title={src.title}
+                                >
+                                  <ExternalLink className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+                                  <span className="truncate">{src.title}</span>
+                                </a>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>

@@ -128,6 +128,28 @@ export interface AiAnalyzeFootageInput {
   frames: FootageFrameInput[];
 }
 
+export interface SlideSubtitleTargetInput {
+  index: number;
+  label: string;
+  headline: string;
+  body: string;
+}
+
+export interface AiSlideSubtitlesInput {
+  action: 'slide-subtitles';
+  title: string;
+  pillar?: string;
+  targetAccount?: string;
+  researchSource?: string;
+  researchInsight?: string;
+  hook3s?: string;
+  body30s?: string;
+  cta15s?: string;
+  mode: 'single' | 'fill-empty' | 'all';
+  targetSlideIndex?: number;
+  slides: SlideSubtitleTargetInput[];
+}
+
 export type AiRequestPayload =
   | AiReframeInput
   | AiScriptInput
@@ -137,7 +159,8 @@ export type AiRequestPayload =
   | AiBenchmarkInput
   | AiPhotoPromptInput
   | AiBrollPromptInput
-  | AiAnalyzeFootageInput;
+  | AiAnalyzeFootageInput
+  | AiSlideSubtitlesInput;
 
 export class AiHttpError extends Error {
   statusCode: number;
@@ -2309,6 +2332,211 @@ Aturan ketat:
       }),
       parseGeminiText: (rawText) => normalizeFootageAnalysis(extractJsonObject(rawText)),
     }).then((res) => normalizeFootageAnalysis(res as Record<string, unknown>));
+  }
+
+  if (payload.action === 'slide-subtitles') {
+    const startedAt = Date.now();
+    const rawSlides = Array.isArray(payload.slides) ? payload.slides.slice(0, 12) : [];
+    const slides = rawSlides
+      .map((s, idx) => ({
+        index: Number(s?.index) || idx + 1,
+        label: String(s?.label || `Slide ${idx + 1}`).trim(),
+        headline: String(s?.headline || '').trim(),
+        body: String(s?.body || '').trim(),
+      }))
+      .filter((s) => s.headline.length > 0 || s.body.length > 0);
+
+    if (slides.length === 0) {
+      throw new AiHttpError(
+        400,
+        'Isi minimal headline pada slide terlebih dahulu sebelum membuat subteks berbasis riset.'
+      );
+    }
+
+    const mode: 'single' | 'fill-empty' | 'all' =
+      payload.mode === 'single' || payload.mode === 'all' ? payload.mode : 'fill-empty';
+
+    let targetSlides = slides;
+    if (mode === 'single') {
+      const targetIdx = Number(payload.targetSlideIndex) || slides[0].index;
+      const matched = slides.filter((s) => s.index === targetIdx);
+      targetSlides = matched.length > 0 ? matched : [slides[0]];
+    } else if (mode === 'fill-empty') {
+      const emptySlides = slides.filter((s) => !s.body);
+      targetSlides = emptySlides.length > 0 ? emptySlides : slides;
+    }
+
+    const title = (payload.title || '').trim();
+    const researchSource = (payload.researchSource || '').trim();
+    const researchInsight = (payload.researchInsight || '').trim();
+    const hook3s = (payload.hook3s || '').trim();
+    const body30s = (payload.body30s || '').trim();
+    const cta15s = (payload.cta15s || '').trim();
+
+    // Quick optional web snippet check when stored research insight is light or for factual verification
+    const searchSeed =
+      mode === 'single' && targetSlides[0]?.headline
+        ? `${title} ${targetSlides[0].headline}`
+        : `${title} ${researchSource}`;
+    const searchQuery = buildConciseSearchQuery(searchSeed);
+    const snippets = searchQuery
+      ? await fetchWebSearchSnippets(searchQuery, 1500).catch(() => [])
+      : [];
+
+    const snippetBlock =
+      snippets.length > 0
+        ? snippets
+            .map(
+              (s, idx) =>
+                `[${idx + 1}] ${s.title} (${s.url})\n${s.snippet}`
+            )
+            .join('\n\n')
+        : '';
+
+    const fullDeckContext = slides
+      .map(
+        (s) =>
+          `${s.label} (index ${s.index}): Headline="${s.headline}"${
+            s.body ? ` | Subteks saat ini="${s.body}"` : ' | Subteks saat ini=[KOSONG]'
+          }`
+      )
+      .join('\n');
+
+    const targetListContext = targetSlides
+      .map((s) => `- Index ${s.index} (${s.label}): Headline="${s.headline}"`)
+      .join('\n');
+
+    const userPrompt = `Anda bertugas melengkapi SUBTEKS / CAPTION PENDEK per slide carousel 4:5 Instagram/TikTok untuk praktisi Creative Director & Founder obeecreatives (Lalu Mahendra).
+
+Konteks Proyek:
+Judul: ${title || slides[0].headline}
+Pilar: ${payload.pillar || 'Agency Opinion & Authority'}
+Akun: ${payload.targetAccount || '@lalumahendra'}
+Sumber Riset / Referensi Internal: ${researchSource || '(Tidak diisi — gunakan mekanisme nyata studio/bisnis & hasil pencarian di bawah bila ada)'}
+Intisari Riset Internal: ${researchInsight || '(Tidak diisi)'}
+${hook3s ? `Hook Naskah: ${hook3s}` : ''}
+${body30s ? `Isi Naskah: ${body30s}` : ''}
+${cta15s ? `CTA Naskah: ${cta15s}` : ''}
+
+${snippetBlock ? `Referensi Pencarian Web Aktual (untuk fakta tambahan jika relevan):\n${snippetBlock}\n` : ''}
+Urutan Lengkap Semua Slide (agar alur saling menyambung dan TIDAK mengulang poin slide lain):
+${fullDeckContext}
+
+SLIDE YANG HARUS DIHASILKAN SUBTEKSNYA SEKARANG:
+${targetListContext}
+
+ATURAN KREDIBILITAS & ANTI-HALUSINASI (WAJIB DIPATUHI):
+1. DILARANG KERAS mengarang angka statistik, persentase, nama survei, tahun riset, atau studi kasus palsu. Hanya sebut angka/lembaga jika tertulis langsung pada Intisari Riset Internal, Sumber Riset, Naskah, atau Referensi Pencarian Web Aktual di atas.
+2. Jika tidak ada data angka eksternal pada poin tersebut, bangun TRUST lewat penjelasan mekanisme sebab-akibat nyata dari praktik lapangan (persepsi konsumen, alur kerja produksi, efisiensi tim, kualitas cetak/visual, dampak ke margin/kepercayaan klien), bukan jargon klise atau motivasi kosong.
+3. Panjang tiap subteks: 10–22 kata (maks. 185 karakter), lugas, langsung melengkapi Headline slide tersebut agar pembaca paham konteks bisnis/praktisnya dalam 2 detik.
+4. DILARANG memakai karakter pipa "|" atau garis em-dash "—" di dalam subteks. Tulis "obeecreatives" selalu huruf kecil menyatu.
+5. Untuk setiap slide target, sertakan "basisNote" (1 kalimat singkat menjelaskan sumber riset atau logika praktisi yang mendasari subteks tersebut agar kreator bisa memverifikasinya).`;
+
+    const remainingBudget = Math.max(2500, TOTAL_SERVER_BUDGET_MS - (Date.now() - startedAt));
+    const targetIndices = new Set(targetSlides.map((s) => s.index));
+
+    const normalizeSubtitlesResult = (raw: Record<string, unknown>) => {
+      const rawItems = Array.isArray(raw.slides) ? raw.slides : [];
+      const cleaned = rawItems
+        .map((item) => {
+          const obj = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+          const index = Number(obj.index);
+          const rawSubtext = String(obj.subtext || '')
+            .replace(/\|/g, '/')
+            .replace(/—/g, '-')
+            .replace(/\r?\n+/g, ' ')
+            .replace(/\s+/g, ' ')
+            .replace(/\bobee\s*creatives\b/gi, 'obeecreatives')
+            .trim()
+            .slice(0, 210);
+          const basisNote = String(obj.basisNote || '')
+            .replace(/\r?\n+/g, ' ')
+            .replace(/\bobee\s*creatives\b/gi, 'obeecreatives')
+            .trim()
+            .slice(0, 220);
+          return { index, subtext: rawSubtext, basisNote };
+        })
+        .filter((item) => targetIndices.has(item.index) && item.subtext.length > 0);
+
+      if (cleaned.length === 0) {
+        throw new AiHttpError(
+          502,
+          'AI tidak mengembalikan subteks yang sesuai dengan indeks slide target. Silakan coba lagi.'
+        );
+      }
+
+      return {
+        researchSummaryId: String(raw.researchSummaryId || '')
+          .replace(/\bobee\s*creatives\b/gi, 'obeecreatives')
+          .trim()
+          .slice(0, 240),
+        slides: cleaned,
+        sources: snippets.slice(0, 4).map((s) => ({ title: s.title, url: s.url })),
+      };
+    };
+
+    const jsonContract = `{
+  "researchSummaryId": "1 kalimat ringkas dasar riset/pengamatan praktisi yang dipakai",
+  "slides": [
+    {
+      "index": ${targetSlides[0].index},
+      "subtext": "10-22 kata subteks padat bahasa Indonesia yang melengkapi headline tanpa mengarang statistik",
+      "basisNote": "1 kalimat dasar riset atau mekanisme lapangan yang membenarkan klaim subteks ini"
+    }
+  ]
+}`;
+
+    return executeJsonAiTask({
+      budgetMs: remainingBudget,
+      buildGeminiParams: (model, thinkingLevel) => ({
+        model,
+        contents: userPrompt,
+        config: {
+          systemInstruction: CREATOR_PERSONA,
+          thinkingConfig: { thinkingLevel },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              researchSummaryId: {
+                type: Type.STRING,
+                description:
+                  'Ringkasan 1 kalimat fondasi riset atau prinsip praktisi yang dipakai pada carousel ini.',
+              },
+              slides: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    index: {
+                      type: Type.INTEGER,
+                      description: 'Nomor indeks slide persis sesuai daftar target.',
+                    },
+                    subtext: {
+                      type: Type.STRING,
+                      description:
+                        'Subteks pendek 10-22 kata (maks. 185 karakter) tanpa karakter | atau —.',
+                    },
+                    basisNote: {
+                      type: Type.STRING,
+                      description:
+                        'Alasan riset / mekanisme nyata di balik klaim subteks agar kreator bisa memvalidasinya.',
+                    },
+                  },
+                  required: ['index', 'subtext', 'basisNote'],
+                },
+              },
+            },
+            required: ['researchSummaryId', 'slides'],
+          },
+        },
+      }),
+      parseGeminiText: (rawText) => normalizeSubtitlesResult(extractJsonObject(rawText)),
+      backupTask: {
+        userPrompt,
+        jsonContract,
+      },
+    }).then((res) => normalizeSubtitlesResult(res as Record<string, unknown>));
   }
 
   throw new AiHttpError(400, 'Aksi AI tidak dikenali.');

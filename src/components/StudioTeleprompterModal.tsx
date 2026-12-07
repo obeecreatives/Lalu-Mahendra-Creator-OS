@@ -1268,7 +1268,7 @@ export function StudioTeleprompterModal({
             </div>
 
             <p className="text-xs text-stone-300 leading-relaxed">
-              Scan QR Code di bawah dengan HP Anda (atau buka aplikasi ini di HP dengan akun Google yang sama), lalu tekan tombol <strong>Play, Mundur 4 dtk, Speed, Font, atau Pindah Episode</strong> langsung dari kursi Anda.
+              Ada 2 cara menyambungkan HP Anda: (1) Buka menu <strong>Remote Teleprompter → Scan QR</strong> langsung dari dalam aplikasi di HP, atau (2) pindai QR di bawah memakai <strong>kamera bawaan HP / Google Lens</strong>. Jika HP &amp; Tablet memakai akun Google yang sama, menu Remote juga otomatis terhubung tanpa scan.
             </p>
 
             {qrDataUrl && (
@@ -1278,8 +1278,8 @@ export function StudioTeleprompterModal({
                   alt="QR Code Remote Teleprompter"
                   className="w-44 h-44"
                 />
-                <span className="text-[11px] font-mono text-stone-600">
-                  Scan dengan kamera HP untuk membuka Remote
+                <span className="text-[11px] font-mono text-stone-600 text-center">
+                  Pindai lewat kamera aplikasi (Scan QR) atau Google Lens
                 </span>
               </div>
             )}

@@ -362,3 +362,40 @@ export async function requestFootageAnalysis(params: {
   });
 }
 
+export interface SlideSubtitleItem {
+  index: number;
+  subtext: string;
+  basisNote: string;
+}
+
+export interface SlideSubtitlesResult {
+  researchSummaryId: string;
+  slides: SlideSubtitleItem[];
+  sources: BenchmarkSource[];
+}
+
+export async function requestSlideSubtitles(params: {
+  title: string;
+  pillar?: string;
+  targetAccount?: string;
+  researchSource?: string;
+  researchInsight?: string;
+  hook3s?: string;
+  body30s?: string;
+  cta15s?: string;
+  mode: 'single' | 'fill-empty' | 'all';
+  targetSlideIndex?: number;
+  slides: Array<{
+    index: number;
+    label: string;
+    headline: string;
+    body: string;
+  }>;
+}): Promise<SlideSubtitlesResult> {
+  return postAi<SlideSubtitlesResult>({
+    action: 'slide-subtitles',
+    ...params,
+  });
+}
+
+
