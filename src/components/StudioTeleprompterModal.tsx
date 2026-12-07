@@ -24,6 +24,7 @@ import {
   Play,
   Plus,
   RotateCcw,
+  SlidersHorizontal,
   Smartphone,
   Square,
   Tablet,
@@ -74,9 +75,10 @@ interface TeleprompterPrefs {
 }
 
 function loadPrefs(): TeleprompterPrefs {
+  const isMobileViewport = typeof window !== 'undefined' && window.innerWidth < 640;
   const defaults: TeleprompterPrefs = {
     speed: 1.8,
-    fontSize: 44,
+    fontSize: isMobileViewport ? 30 : 44,
     widthPreset: 'tablet',
     textAlign: 'left',
     mirrorX: false,
@@ -252,8 +254,9 @@ export function StudioTeleprompterModal({
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [recordedUrl, setRecordedUrl] = useState<string | null>(null);
 
-  // Clean reader mode & Remote HP Pairing state
+  // Clean reader mode, mobile options drawer & Remote HP Pairing state
   const [cleanMode, setCleanMode] = useState(false);
+  const [mobileOptionsOpen, setMobileOptionsOpen] = useState(false);
   const [remoteModalOpen, setRemoteModalOpen] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [copiedRemoteLink, setCopiedRemoteLink] = useState(false);
@@ -314,6 +317,7 @@ export function StudioTeleprompterModal({
     setMarkedIds({});
     setScriptOverrides({});
     setIsEditingScript(false);
+    setMobileOptionsOpen(false);
     setCameraError(null);
     setSaveScriptNotice(null);
     scrollPosRef.current = 0;
@@ -631,8 +635,18 @@ export function StudioTeleprompterModal({
     [pushTabletStateToRemote]
   );
 
+  const setExactFontSize = useCallback(
+    (nextSize: number) => {
+      const clamped = Math.min(80, Math.max(24, nextSize));
+      setFontSize(clamped);
+      pushTabletStateToRemote({ fontSize: clamped });
+    },
+    [pushTabletStateToRemote]
+  );
+
   const handleTogglePlay = useCallback(() => {
     if (isEditingScript) return;
+    setMobileOptionsOpen(false);
     if (countdown !== null) {
       setCountdown(null);
       pushTabletStateToRemote({ isPlaying: false });
@@ -1025,222 +1039,436 @@ export function StudioTeleprompterModal({
 
       {/* Top Studio Control Bar */}
       {!cleanMode && (
-      <header className="relative z-20 px-3 sm:px-5 py-2.5 bg-[#161412]/95 border-b border-stone-800 flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2 min-w-0 max-w-full lg:max-w-[38%]">
-          <button
-            type="button"
-            onClick={handleOpenScriptEditor}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold bg-stone-900 text-stone-100 border border-stone-700 hover:bg-stone-800 hover:border-stone-500 cursor-pointer shrink-0 min-h-[36px]"
-          >
-            <Pencil className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
-            <span>Edit Naskah</span>
-          </button>
+      <header className="relative z-20 px-2.5 sm:px-5 py-2 sm:py-2.5 bg-[#161412]/95 border-b border-stone-800">
+        <div className="flex items-center justify-between gap-2 md:flex-wrap md:gap-2.5">
+          {/* Left: Edit Naskah + Compact Title */}
+          <div className="flex items-center gap-2 min-w-0 flex-1 md:flex-initial md:max-w-[38%]">
+            <button
+              type="button"
+              onClick={() => {
+                setMobileOptionsOpen(false);
+                handleOpenScriptEditor();
+              }}
+              aria-label="Edit Naskah"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold bg-stone-900 text-stone-100 border border-stone-700 hover:bg-stone-800 hover:border-stone-500 cursor-pointer shrink-0 min-h-[38px]"
+            >
+              <Pencil className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+              <span className="hidden sm:inline">Edit Naskah</span>
+              <span className="sm:hidden">Edit</span>
+            </button>
 
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <p className="text-xs sm:text-sm font-semibold text-white truncate">
-                {activeItem.title}
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <p className="text-xs sm:text-sm font-semibold text-white truncate">
+                  {activeItem.title}
+                </p>
+                {saveScriptNotice && (
+                  <span className="inline-flex items-center gap-1 text-[11px] text-emerald-400 font-medium shrink-0">
+                    <Check className="w-3 h-3" aria-hidden="true" />
+                    {saveScriptNotice}
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-stone-400 truncate font-mono tabular-nums">
+                {PILLAR_META[activeItem.pillar].shortLabel} · {wordStats.timeLabel} ({wordStats.words} kata)
               </p>
-              {saveScriptNotice && (
-                <span className="inline-flex items-center gap-1 text-[11px] text-emerald-400 font-medium shrink-0">
-                  <Check className="w-3 h-3" aria-hidden="true" />
-                  {saveScriptNotice}
-                </span>
-              )}
             </div>
-            <p className="text-[11px] text-stone-400 truncate font-mono">
-              {PILLAR_META[activeItem.pillar].shortLabel} · {wordStats.timeLabel} (
-              {wordStats.words} kata)
-            </p>
+          </div>
+
+          {/* Mobile Compact Action Cluster (< md) */}
+          <div className="flex md:hidden items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setMobileOptionsOpen(false);
+                setCleanMode(true);
+                pushTabletStateToRemote({ cleanMode: true });
+              }}
+              aria-label="Layar Bersih"
+              title="Sembunyikan semua kontrol agar area baca maksimal"
+              className="inline-flex items-center justify-center min-w-[38px] min-h-[38px] px-2 text-xs border bg-stone-900 text-stone-200 border-stone-700 hover:bg-stone-800 cursor-pointer"
+            >
+              <EyeOff className="w-4 h-4" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMobileOptionsOpen((v) => !v)}
+              aria-expanded={mobileOptionsOpen}
+              aria-label="Buka pengaturan teleprompter"
+              className={`inline-flex items-center gap-1 px-2.5 min-h-[38px] text-xs font-semibold border cursor-pointer ${
+                mobileOptionsOpen
+                  ? 'bg-stone-100 text-stone-900 border-stone-200'
+                  : 'bg-stone-900 text-stone-200 border-stone-700 hover:bg-stone-800'
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Opsi</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Tutup teleprompter"
+              className="inline-flex items-center justify-center min-w-[38px] min-h-[38px] text-stone-300 hover:text-white hover:bg-stone-800 border border-stone-700 cursor-pointer"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+
+          {/* Desktop & Tablet Full Studio Toolbar (md+) */}
+          <div className="hidden md:flex flex-wrap items-center gap-2">
+            {/* Alignment Controls (Left / Center / Right / Justify) */}
+            <div
+              className="inline-flex items-center border border-stone-700 bg-stone-900"
+              role="group"
+              aria-label="Perataan teks naskah"
+            >
+              {(
+                [
+                  { id: 'left', label: 'Rata Kiri', icon: AlignLeft },
+                  { id: 'center', label: 'Rata Tengah', icon: AlignCenter },
+                  { id: 'right', label: 'Rata Kanan', icon: AlignRight },
+                  { id: 'justify', label: 'Rata Kiri-Kanan', icon: AlignJustify },
+                ] as const
+              ).map((opt, idx) => {
+                const Icon = opt.icon;
+                const active = textAlign === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      setTextAlign(opt.id);
+                      pushTabletStateToRemote({ textAlign: opt.id });
+                    }}
+                    title={opt.label}
+                    aria-label={opt.label}
+                    aria-pressed={active}
+                    className={`p-2 min-h-[36px] min-w-[34px] flex items-center justify-center cursor-pointer ${
+                      idx > 0 ? 'border-l border-stone-700' : ''
+                    } ${
+                      active
+                        ? 'bg-stone-100 text-stone-900'
+                        : 'text-stone-300 hover:bg-stone-800 hover:text-white'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Width / Display Target Presets (Tablet vs Monitor) */}
+            <div
+              className="inline-flex items-center border border-stone-700 bg-stone-900"
+              title="Lebar kolom baca"
+            >
+              <button
+                type="button"
+                onClick={() => setWidthPreset('tablet')}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] cursor-pointer min-h-[36px] ${
+                  widthPreset === 'tablet' ? 'bg-stone-100 text-stone-900 font-semibold' : 'text-stone-300'
+                }`}
+              >
+                <Tablet className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Tablet</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setWidthPreset('balanced')}
+                className={`px-2.5 py-1.5 text-[11px] border-l border-stone-700 cursor-pointer min-h-[36px] ${
+                  widthPreset === 'balanced'
+                    ? 'bg-stone-100 text-stone-900 font-semibold'
+                    : 'text-stone-300'
+                }`}
+              >
+                Sedang
+              </button>
+              <button
+                type="button"
+                onClick={() => setWidthPreset('monitor')}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] border-l border-stone-700 cursor-pointer min-h-[36px] ${
+                  widthPreset === 'monitor'
+                    ? 'bg-stone-100 text-stone-900 font-semibold'
+                    : 'text-stone-300'
+                }`}
+              >
+                <Monitor className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Monitor</span>
+              </button>
+            </div>
+
+            {/* Mirror Mode for Glass Teleprompter Rig */}
+            <button
+              type="button"
+              onClick={() => {
+                setMirrorX((v) => {
+                  const next = !v;
+                  pushTabletStateToRemote({ mirrorX: next });
+                  return next;
+                });
+              }}
+              title="Balik horizontal untuk kaca teleprompter studio (Tombol M)"
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs border cursor-pointer min-h-[36px] ${
+                mirrorX
+                  ? 'bg-amber-500 text-stone-950 border-amber-400 font-semibold'
+                  : 'bg-stone-900 text-stone-200 border-stone-700 hover:bg-stone-800'
+              }`}
+            >
+              <FlipHorizontal2 className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Mirror</span>
+            </button>
+
+            {/* Dialog Saja Toggle (Hide Visual/B-Roll Cues Non-Destructively) */}
+            <button
+              type="button"
+              onClick={() => {
+                setHideVisualCues((v) => {
+                  const next = !v;
+                  pushTabletStateToRemote({ hideVisualCues: next });
+                  return next;
+                });
+              }}
+              title="Sembunyikan catatan (Visual: / B-Roll:) saat baca tanpa menghapus dari naskah asli"
+              aria-pressed={hideVisualCues}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs border cursor-pointer min-h-[36px] ${
+                hideVisualCues
+                  ? 'bg-emerald-700 text-white border-emerald-500 font-semibold'
+                  : 'bg-stone-900 text-stone-200 border-stone-700 hover:bg-stone-800'
+              }`}
+            >
+              <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{hideVisualCues ? 'Dialog Saja' : 'Tampil Visual'}</span>
+            </button>
+
+            {/* Clean Reader Mode (Hide Toolbars on Tablet) */}
+            <button
+              type="button"
+              onClick={() => {
+                setCleanMode(true);
+                pushTabletStateToRemote({ cleanMode: true });
+              }}
+              title="Sembunyikan semua tombol agar area baca di bawah kamera maksimal"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs border bg-stone-900 text-stone-200 border-stone-700 hover:bg-stone-800 cursor-pointer min-h-[36px]"
+            >
+              <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="hidden xl:inline">Layar Bersih</span>
+            </button>
+
+            {/* Remote HP Pairing Button */}
+            {workspaceId && (
+              <button
+                type="button"
+                onClick={() => setRemoteModalOpen(true)}
+                title="Kendalikan Teleprompter ini dari HP lain saat syuting sendiri"
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold border cursor-pointer min-h-[36px] ${
+                  remoteSyncActive
+                    ? 'bg-[#1E3A8A] text-white border-blue-500'
+                    : 'bg-stone-900 text-sky-300 border-stone-700 hover:bg-stone-800'
+                }`}
+              >
+                <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Remote HP</span>
+              </button>
+            )}
+
+            {/* Optional 1-Phone Front Camera */}
+            <button
+              type="button"
+              onClick={() => {
+                setCameraError(null);
+                setCameraEnabled((v) => !v);
+              }}
+              title="Mode opsional rekam langsung pakai kamera depan HP"
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs border cursor-pointer min-h-[36px] ${
+                cameraEnabled
+                  ? 'bg-red-700 text-white border-red-500 font-semibold'
+                  : 'bg-stone-900 text-stone-200 border-stone-700 hover:bg-stone-800'
+              }`}
+            >
+              <Camera className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{cameraEnabled ? 'Kamera Aktif' : 'Kamera HP'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Tutup teleprompter"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs text-stone-300 hover:text-white hover:bg-stone-800 border border-stone-700 cursor-pointer min-h-[36px]"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+              <span>Tutup</span>
+            </button>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-          {/* Alignment Controls (Left / Center / Right / Justify) */}
-          <div
-            className="inline-flex items-center border border-stone-700 bg-stone-900"
-            role="group"
-            aria-label="Perataan teks naskah"
-          >
-            {(
-              [
-                { id: 'left', label: 'Rata Kiri', icon: AlignLeft },
-                { id: 'center', label: 'Rata Tengah', icon: AlignCenter },
-                { id: 'right', label: 'Rata Kanan', icon: AlignRight },
-                { id: 'justify', label: 'Rata Kiri-Kanan', icon: AlignJustify },
-              ] as const
-            ).map((opt, idx) => {
-              const Icon = opt.icon;
-              const active = textAlign === opt.id;
-              return (
+        {/* Collapsible Mobile Options Panel (< md) */}
+        {mobileOptionsOpen && (
+          <div className="md:hidden mt-2.5 pt-2.5 border-t border-stone-800 space-y-2.5">
+            {/* Primary Mode Toggles with Clear Indonesian Labels */}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setHideVisualCues((v) => {
+                    const next = !v;
+                    pushTabletStateToRemote({ hideVisualCues: next });
+                    return next;
+                  });
+                }}
+                aria-pressed={hideVisualCues}
+                className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs border min-h-[42px] cursor-pointer ${
+                  hideVisualCues
+                    ? 'bg-emerald-700 text-white border-emerald-500 font-semibold'
+                    : 'bg-stone-900 text-stone-200 border-stone-700'
+                }`}
+              >
+                <FileText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>{hideVisualCues ? 'Dialog Saja: Aktif' : 'Tampil Visual'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setUseCountdown((v) => {
+                    const next = !v;
+                    pushTabletStateToRemote({ useCountdown: next });
+                    return next;
+                  });
+                }}
+                aria-pressed={useCountdown}
+                className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs border min-h-[42px] cursor-pointer ${
+                  useCountdown
+                    ? 'bg-amber-500/20 text-amber-300 border-amber-500/60 font-semibold'
+                    : 'bg-stone-900 text-stone-300 border-stone-700'
+                }`}
+              >
+                <span>Hitung Mundur 3-2-1</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMirrorX((v) => {
+                    const next = !v;
+                    pushTabletStateToRemote({ mirrorX: next });
+                    return next;
+                  });
+                }}
+                aria-pressed={mirrorX}
+                className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs border min-h-[42px] cursor-pointer ${
+                  mirrorX
+                    ? 'bg-amber-500 text-stone-950 border-amber-400 font-semibold'
+                    : 'bg-stone-900 text-stone-200 border-stone-700'
+                }`}
+              >
+                <FlipHorizontal2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Mirror Kaca</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setCameraError(null);
+                  setCameraEnabled((v) => !v);
+                  setMobileOptionsOpen(false);
+                }}
+                aria-pressed={cameraEnabled}
+                className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs border min-h-[42px] cursor-pointer ${
+                  cameraEnabled
+                    ? 'bg-red-700 text-white border-red-500 font-semibold'
+                    : 'bg-stone-900 text-stone-200 border-stone-700'
+                }`}
+              >
+                <Camera className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>{cameraEnabled ? 'Kamera Aktif' : 'Kamera HP'}</span>
+              </button>
+            </div>
+
+            {/* Text Alignment Row */}
+            <div className="grid grid-cols-4 border border-stone-700 bg-stone-900">
+              {(
+                [
+                  { id: 'left', label: 'Kiri', icon: AlignLeft },
+                  { id: 'center', label: 'Tengah', icon: AlignCenter },
+                  { id: 'right', label: 'Kanan', icon: AlignRight },
+                  { id: 'justify', label: 'Rata', icon: AlignJustify },
+                ] as const
+              ).map((opt, idx) => {
+                const Icon = opt.icon;
+                const active = textAlign === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      setTextAlign(opt.id);
+                      pushTabletStateToRemote({ textAlign: opt.id });
+                    }}
+                    aria-pressed={active}
+                    className={`inline-flex items-center justify-center gap-1.5 py-2 text-xs min-h-[40px] cursor-pointer ${
+                      idx > 0 ? 'border-l border-stone-700' : ''
+                    } ${
+                      active
+                        ? 'bg-stone-100 text-stone-900 font-semibold'
+                        : 'text-stone-300'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{opt.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Quick Mobile Font Presets + Remote HP */}
+            <div className="flex items-center gap-2">
+              <div className="flex-1 grid grid-cols-2 border border-stone-700 bg-stone-900">
                 <button
-                  key={opt.id}
                   type="button"
-                  onClick={() => {
-                    setTextAlign(opt.id);
-                    pushTabletStateToRemote({ textAlign: opt.id });
-                  }}
-                  title={opt.label}
-                  aria-label={opt.label}
-                  aria-pressed={active}
-                  className={`p-2 min-h-[36px] min-w-[34px] flex items-center justify-center cursor-pointer ${
-                    idx > 0 ? 'border-l border-stone-700' : ''
-                  } ${
-                    active
-                      ? 'bg-stone-100 text-stone-900'
-                      : 'text-stone-300 hover:bg-stone-800 hover:text-white'
+                  onClick={() => setExactFontSize(30)}
+                  className={`py-2 text-xs min-h-[40px] cursor-pointer ${
+                    fontSize <= 32
+                      ? 'bg-stone-100 text-stone-900 font-semibold'
+                      : 'text-stone-300'
                   }`}
                 >
-                  <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+                  Teks Pas HP (30px)
                 </button>
-              );
-            })}
+                <button
+                  type="button"
+                  onClick={() => setExactFontSize(44)}
+                  className={`py-2 text-xs border-l border-stone-700 min-h-[40px] cursor-pointer ${
+                    fontSize >= 42
+                      ? 'bg-stone-100 text-stone-900 font-semibold'
+                      : 'text-stone-300'
+                  }`}
+                >
+                  Besar (44px)
+                </button>
+              </div>
+
+              {workspaceId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileOptionsOpen(false);
+                    setRemoteModalOpen(true);
+                  }}
+                  className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold border min-h-[40px] shrink-0 cursor-pointer ${
+                    remoteSyncActive
+                      ? 'bg-[#1E3A8A] text-white border-blue-500'
+                      : 'bg-stone-900 text-sky-300 border-stone-700'
+                  }`}
+                >
+                  <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Remote HP</span>
+                </button>
+              )}
+            </div>
           </div>
-
-          {/* Width / Display Target Presets (Tablet vs Monitor) */}
-          <div
-            className="hidden md:inline-flex items-center border border-stone-700 bg-stone-900"
-            title="Lebar kolom baca"
-          >
-            <button
-              type="button"
-              onClick={() => setWidthPreset('tablet')}
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] cursor-pointer min-h-[36px] ${
-                widthPreset === 'tablet' ? 'bg-stone-100 text-stone-900 font-semibold' : 'text-stone-300'
-              }`}
-            >
-              <Tablet className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Tablet</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setWidthPreset('balanced')}
-              className={`px-2.5 py-1.5 text-[11px] border-l border-stone-700 cursor-pointer min-h-[36px] ${
-                widthPreset === 'balanced'
-                  ? 'bg-stone-100 text-stone-900 font-semibold'
-                  : 'text-stone-300'
-              }`}
-            >
-              Sedang
-            </button>
-            <button
-              type="button"
-              onClick={() => setWidthPreset('monitor')}
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] border-l border-stone-700 cursor-pointer min-h-[36px] ${
-                widthPreset === 'monitor'
-                  ? 'bg-stone-100 text-stone-900 font-semibold'
-                  : 'text-stone-300'
-              }`}
-            >
-              <Monitor className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Monitor</span>
-            </button>
-          </div>
-
-          {/* Mirror Mode for Glass Teleprompter Rig */}
-          <button
-            type="button"
-            onClick={() => {
-              setMirrorX((v) => {
-                const next = !v;
-                pushTabletStateToRemote({ mirrorX: next });
-                return next;
-              });
-            }}
-            title="Balik horizontal untuk kaca teleprompter studio (Tombol M)"
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs border cursor-pointer min-h-[36px] ${
-              mirrorX
-                ? 'bg-amber-500 text-stone-950 border-amber-400 font-semibold'
-                : 'bg-stone-900 text-stone-200 border-stone-700 hover:bg-stone-800'
-            }`}
-          >
-            <FlipHorizontal2 className="w-3.5 h-3.5" aria-hidden="true" />
-            <span className="hidden sm:inline">Mirror</span>
-          </button>
-
-          {/* Dialog Saja Toggle (Hide Visual/B-Roll Cues Non-Destructively) */}
-          <button
-            type="button"
-            onClick={() => {
-              setHideVisualCues((v) => {
-                const next = !v;
-                pushTabletStateToRemote({ hideVisualCues: next });
-                return next;
-              });
-            }}
-            title="Sembunyikan catatan (Visual: / B-Roll:) saat baca tanpa menghapus dari naskah asli"
-            aria-pressed={hideVisualCues}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs border cursor-pointer min-h-[36px] ${
-              hideVisualCues
-                ? 'bg-emerald-700 text-white border-emerald-500 font-semibold'
-                : 'bg-stone-900 text-stone-200 border-stone-700 hover:bg-stone-800'
-            }`}
-          >
-            <FileText className="w-3.5 h-3.5" aria-hidden="true" />
-            <span className="hidden sm:inline">
-              {hideVisualCues ? 'Dialog Saja' : 'Tampil Visual'}
-            </span>
-          </button>
-
-          {/* Clean Reader Mode (Hide Toolbars on Tablet) */}
-          <button
-            type="button"
-            onClick={() => {
-              setCleanMode(true);
-              pushTabletStateToRemote({ cleanMode: true });
-            }}
-            title="Sembunyikan semua tombol agar area baca di bawah kamera maksimal"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs border bg-stone-900 text-stone-200 border-stone-700 hover:bg-stone-800 cursor-pointer min-h-[36px]"
-          >
-            <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
-            <span className="hidden xl:inline">Layar Bersih</span>
-          </button>
-
-          {/* Remote HP Pairing Button */}
-          {workspaceId && (
-            <button
-              type="button"
-              onClick={() => setRemoteModalOpen(true)}
-              title="Kendalikan Teleprompter ini dari HP lain saat syuting sendiri"
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold border cursor-pointer min-h-[36px] ${
-                remoteSyncActive
-                  ? 'bg-[#1E3A8A] text-white border-blue-500'
-                  : 'bg-stone-900 text-sky-300 border-stone-700 hover:bg-stone-800'
-              }`}
-            >
-              <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Remote HP</span>
-            </button>
-          )}
-
-          {/* Optional 1-Phone Front Camera */}
-          <button
-            type="button"
-            onClick={() => {
-              setCameraError(null);
-              setCameraEnabled((v) => !v);
-            }}
-            title="Mode opsional rekam langsung pakai kamera depan HP"
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs border cursor-pointer min-h-[36px] ${
-              cameraEnabled
-                ? 'bg-red-700 text-white border-red-500 font-semibold'
-                : 'bg-stone-900 text-stone-200 border-stone-700 hover:bg-stone-800'
-            }`}
-          >
-            <Camera className="w-3.5 h-3.5" aria-hidden="true" />
-            <span className="hidden sm:inline">{cameraEnabled ? 'Kamera Aktif' : 'Kamera HP'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Tutup teleprompter"
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs text-stone-300 hover:text-white hover:bg-stone-800 border border-stone-700 cursor-pointer min-h-[36px]"
-          >
-            <X className="w-4 h-4" aria-hidden="true" />
-            <span className="hidden sm:inline">Tutup</span>
-          </button>
-        </div>
+        )}
       </header>
       )}
 
@@ -1389,13 +1617,13 @@ export function StudioTeleprompterModal({
 
       {/* Main Teleprompter Reading Viewport */}
       <div className="relative flex-1 overflow-hidden">
-        {/* Eye-Line Guide Band (~22% from top so gaze stays aligned with lens/monitor) */}
+        {/* Eye-Line Guide Band (positioned near lens level without cramping small phones) */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-[22%] h-20 border-y border-amber-400/25 bg-amber-400/[0.03] z-10 flex items-center justify-between px-3 sm:px-6"
+          className="pointer-events-none absolute inset-x-0 top-[16%] sm:top-[22%] h-14 sm:h-20 border-y border-amber-400/20 bg-amber-400/[0.03] z-10 flex items-center justify-between px-2.5 sm:px-6"
         >
-          <span className="text-amber-400/70 text-xs font-mono">▶</span>
-          <span className="text-amber-400/70 text-xs font-mono">◀</span>
+          <span className="text-amber-400/70 text-[11px] sm:text-xs font-mono">▶</span>
+          <span className="text-amber-400/70 text-[11px] sm:text-xs font-mono">◀</span>
         </div>
 
         {/* Inline Dark-Studio Script Editor Overlay */}
@@ -1525,22 +1753,28 @@ export function StudioTeleprompterModal({
         {/* Scrollable Script Column (Tap to Play/Pause) */}
         <div
           ref={scrollContainerRef}
-          onClick={handleTogglePlay}
+          onClick={() => {
+            if (mobileOptionsOpen) {
+              setMobileOptionsOpen(false);
+              return;
+            }
+            handleTogglePlay();
+          }}
           onScroll={(e) => {
             scrollPosRef.current = e.currentTarget.scrollTop;
           }}
-          className="relative z-10 h-full overflow-y-auto px-5 sm:px-10 cursor-pointer"
+          className="relative z-10 h-full overflow-y-auto px-4 sm:px-10 cursor-pointer"
           style={{
             transform: mirrorX ? 'scaleX(-1)' : undefined,
           }}
         >
           <div
-            className={`mx-auto ${WIDTH_CLASS_MAP[widthPreset]} pt-[22vh] pb-[65vh] ${
+            className={`mx-auto ${WIDTH_CLASS_MAP[widthPreset]} pt-[16vh] sm:pt-[22vh] pb-[60vh] ${
               hideVisualCues ? 'space-y-4' : 'space-y-10'
             }`}
             style={{
               fontSize: `${fontSize}px`,
-              lineHeight: 1.42,
+              lineHeight: 1.4,
             }}
           >
             {/* Segment 1: 0-3s Hook */}
@@ -1619,14 +1853,154 @@ export function StudioTeleprompterModal({
 
       {/* Bottom Studio Control Deck */}
       {!cleanMode && (
-      <footer className="relative z-20 px-3 sm:px-5 py-3 bg-[#161412]/95 border-t border-stone-800 pb-safe">
-        <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+      <footer className="relative z-20 px-2.5 sm:px-5 py-2 sm:py-3 bg-[#161412]/95 border-t border-stone-800 pb-safe">
+        {/* Mobile Compact 2-Row Deck (< md) */}
+        <div className="md:hidden space-y-2">
+          {/* Row 1: Primary Play + Reset + Queue + Done */}
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleTogglePlay}
+              className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold cursor-pointer min-h-[42px] whitespace-nowrap ${
+                isPlaying
+                  ? 'bg-amber-500 text-stone-950 hover:bg-amber-400'
+                  : 'bg-[#1E3A8A] text-white hover:bg-[#172D6B]'
+              }`}
+            >
+              {isPlaying ? (
+                <>
+                  <Pause className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>Pause</span>
+                </>
+              ) : (
+                <>
+                  <Play className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>{countdown !== null ? `Mulai (${countdown})` : 'Mulai'}</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleResetScroll}
+              aria-label="Ulang ke awal naskah"
+              title="Ulang ke awal"
+              className="inline-flex items-center justify-center px-2.5 bg-stone-900 text-stone-200 border border-stone-700 hover:bg-stone-800 cursor-pointer min-w-[42px] min-h-[42px] shrink-0"
+            >
+              <RotateCcw className="w-4 h-4" aria-hidden="true" />
+            </button>
+
+            {queue.length > 1 && (
+              <div className="inline-flex items-center border border-stone-700 bg-stone-900 shrink-0">
+                <button
+                  type="button"
+                  disabled={activeIndex === 0}
+                  onClick={() => setActiveIndex((i) => Math.max(0, i - 1))}
+                  aria-label="Skrip sebelumnya"
+                  className="px-2 min-w-[34px] min-h-[40px] flex items-center justify-center text-stone-200 hover:bg-stone-800 disabled:opacity-35 cursor-pointer"
+                >
+                  <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+                </button>
+                <span className="px-1.5 text-[11px] font-mono tabular-nums text-stone-300">
+                  {activeIndex + 1}/{queue.length}
+                </span>
+                <button
+                  type="button"
+                  disabled={activeIndex >= queue.length - 1}
+                  onClick={() => setActiveIndex((i) => Math.min(queue.length - 1, i + 1))}
+                  aria-label="Skrip berikutnya"
+                  className="px-2 min-w-[34px] min-h-[40px] flex items-center justify-center text-stone-200 hover:bg-stone-800 disabled:opacity-35 cursor-pointer"
+                >
+                  <ChevronRight className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+            )}
+
+            {onChangeStage && !activeItem.id.startsWith('draft-') && (
+              <button
+                type="button"
+                disabled={markingStage || isAlreadyEditing}
+                onClick={() => void handleMarkRecorded()}
+                className={`inline-flex items-center justify-center gap-1 px-2.5 py-2 text-xs font-semibold cursor-pointer min-h-[42px] shrink-0 whitespace-nowrap ${
+                  isAlreadyEditing
+                    ? 'bg-emerald-900/60 text-emerald-200 border border-emerald-700/70'
+                    : 'bg-emerald-700 text-white hover:bg-emerald-600'
+                }`}
+              >
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>
+                  {markingStage
+                    ? 'Simpan...'
+                    : isAlreadyEditing
+                      ? 'Editing ✓'
+                      : 'Selesai'}
+                </span>
+              </button>
+            )}
+          </div>
+
+          {/* Row 2: Side-by-Side Speed & Font Steppers */}
+          <div className="grid grid-cols-2 gap-1.5 text-xs">
+            <div className="flex items-center justify-between bg-stone-900 border border-stone-700">
+              <button
+                type="button"
+                onClick={() => adjustSpeed(-0.2)}
+                disabled={speed <= 0.4}
+                aria-label="Kurangi kecepatan gulir"
+                className="min-w-[38px] min-h-[38px] flex items-center justify-center text-stone-200 hover:bg-stone-800 disabled:opacity-35 border-r border-stone-700 cursor-pointer"
+              >
+                <Minus className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+              <span className="px-1 font-mono tabular-nums text-sky-300 font-semibold text-center truncate">
+                <span className="text-[10px] text-stone-400 font-sans font-normal mr-1">Spd</span>
+                {speed.toFixed(1)}x
+              </span>
+              <button
+                type="button"
+                onClick={() => adjustSpeed(0.2)}
+                disabled={speed >= 5.0}
+                aria-label="Tambah kecepatan gulir"
+                className="min-w-[38px] min-h-[38px] flex items-center justify-center text-stone-200 hover:bg-stone-800 disabled:opacity-35 border-l border-stone-700 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between bg-stone-900 border border-stone-700">
+              <button
+                type="button"
+                onClick={() => adjustFontSize(-2)}
+                disabled={fontSize <= 24}
+                aria-label="Perkecil ukuran teks"
+                className="min-w-[38px] min-h-[38px] flex items-center justify-center text-stone-200 hover:bg-stone-800 disabled:opacity-35 border-r border-stone-700 cursor-pointer"
+              >
+                <Minus className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+              <span className="px-1 font-mono tabular-nums text-white font-semibold text-center truncate">
+                <span className="text-[10px] text-stone-400 font-sans font-normal mr-1">Teks</span>
+                {fontSize}px
+              </span>
+              <button
+                type="button"
+                onClick={() => adjustFontSize(2)}
+                disabled={fontSize >= 80}
+                aria-label="Perbesar ukuran teks"
+                className="min-w-[38px] min-h-[38px] flex items-center justify-center text-stone-200 hover:bg-stone-800 disabled:opacity-35 border-l border-stone-700 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Desktop & Tablet Full Studio Footer (md+) */}
+        <div className="hidden md:flex flex-wrap items-center justify-between gap-3">
           {/* Play / Pause / Reset + Countdown */}
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={handleTogglePlay}
-              className={`inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold cursor-pointer min-h-[40px] ${
+              className={`inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold cursor-pointer min-h-[40px] ${
                 isPlaying
                   ? 'bg-amber-500 text-stone-950 hover:bg-amber-400'
                   : 'bg-[#1E3A8A] text-white hover:bg-[#172D6B]'
@@ -1652,7 +2026,7 @@ export function StudioTeleprompterModal({
               className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-stone-900 text-stone-200 border border-stone-700 hover:bg-stone-800 cursor-pointer min-h-[40px]"
             >
               <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-              <span className="hidden sm:inline">Ulang Awal</span>
+              <span>Ulang Awal</span>
             </button>
 
             <button
@@ -1666,7 +2040,7 @@ export function StudioTeleprompterModal({
               }}
               title="Hitung mundur 3-2-1 sebelum mulai gulir"
               aria-pressed={useCountdown}
-              className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-2 text-xs border cursor-pointer min-h-[40px] ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-2 text-xs border cursor-pointer min-h-[40px] ${
                 useCountdown
                   ? 'bg-stone-800 text-amber-300 border-stone-600 font-semibold'
                   : 'bg-stone-900 text-stone-400 border-stone-700 hover:text-stone-200'
@@ -1676,9 +2050,8 @@ export function StudioTeleprompterModal({
             </button>
           </div>
 
-          {/* Stepper Controls for Speed & Font Size (- / + buttons instead of sliders) */}
-          <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs">
-            {/* Speed Stepper */}
+          {/* Stepper Controls for Speed & Font Size */}
+          <div className="flex flex-wrap items-center gap-3 text-xs">
             <div className="inline-flex items-center bg-stone-900 border border-stone-700">
               <span className="px-2.5 text-stone-400 font-medium">Speed</span>
               <button
@@ -1704,7 +2077,6 @@ export function StudioTeleprompterModal({
               </button>
             </div>
 
-            {/* Font Size Stepper */}
             <div className="inline-flex items-center bg-stone-900 border border-stone-700">
               <span className="px-2.5 text-stone-400 font-medium">Font</span>
               <button
