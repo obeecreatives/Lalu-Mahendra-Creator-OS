@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { BarChart3, Check, Copy, ExternalLink, Maximize2, Minimize2, Play, RotateCcw, Sparkles, Trash2, X } from 'lucide-react';
 import {
   requestAngleReframe,
@@ -107,9 +107,36 @@ export function ContentStudioDrawer({
   const [copiedLabel, setCopiedLabel] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isFullWidth, setIsFullWidth] = useState(false);
+  const [autoSaveStatus, setAutoSaveStatus] = useState<
+    'idle' | 'pending' | 'saving' | 'saved' | 'error'
+  >('idle');
+
+  const hydratedSessionRef = useRef<string>('closed');
+  const lastSavedSnapshotRef = useRef<string>('');
+  const autoSaveTimerRef = useRef<number | null>(null);
+  const formRef = useRef(form);
+  formRef.current = form;
+  const itemIdRef = useRef(item?.id);
+  itemIdRef.current = item?.id;
+  const onSaveRef = useRef(onSave);
+  onSaveRef.current = onSave;
 
   useEffect(() => {
-    if (!isOpen) return;
+    const nextSessionKey = isOpen ? item?.id || 'new' : 'closed';
+    if (!isOpen) {
+      if (autoSaveTimerRef.current !== null) {
+        window.clearTimeout(autoSaveTimerRef.current);
+        autoSaveTimerRef.current = null;
+      }
+      hydratedSessionRef.current = 'closed';
+      return;
+    }
+
+    if (hydratedSessionRef.current === nextSessionKey) {
+      return;
+    }
+    hydratedSessionRef.current = nextSessionKey;
+
     setActiveTab(initialTab);
     setAiError(null);
     setReframeOptions([]);
@@ -118,17 +145,95 @@ export function ContentStudioDrawer({
     setAiDiagnosis(null);
     setRehookResult(null);
     setConfirmDelete(false);
+    setAutoSaveStatus('idle');
+
     if (item) {
       const { id: _id, ownerId: _ownerId, createdAt: _c, updatedAt: _u, ...rest } = item;
-      setForm({
+      const hydrated = {
         ...EMPTY_FORM,
         ...rest,
         visualPrompt: rest.visualPrompt || '',
-      });
+      };
+      setForm(hydrated);
+      lastSavedSnapshotRef.current = JSON.stringify(hydrated);
     } else {
       setForm(EMPTY_FORM);
+      lastSavedSnapshotRef.current = JSON.stringify(EMPTY_FORM);
     }
   }, [item, isOpen, initialTab]);
+
+  // Debounced Firestore auto-save (>= 1.2s) for existing saved items
+  useEffect(() => {
+    if (!isOpen || !item?.id || !form.title.trim()) return;
+
+    const serialized = JSON.stringify(form);
+    if (serialized === lastSavedSnapshotRef.current) {
+      return;
+    }
+
+    setAutoSaveStatus((prev) => (prev === 'saving' ? prev : 'pending'));
+
+    if (autoSaveTimerRef.current !== null) {
+      window.clearTimeout(autoSaveTimerRef.current);
+    }
+
+    const targetItemId = item.id;
+    autoSaveTimerRef.current = window.setTimeout(() => {
+      autoSaveTimerRef.current = null;
+      const latestForm = formRef.current;
+      const latestSnapshot = JSON.stringify(latestForm);
+      if (
+        !latestForm.title.trim() ||
+        latestSnapshot === lastSavedSnapshotRef.current ||
+        itemIdRef.current !== targetItemId
+      ) {
+        return;
+      }
+
+      setAutoSaveStatus('saving');
+      void onSaveRef
+        .current(latestForm, targetItemId)
+        .then(() => {
+          if (itemIdRef.current === targetItemId) {
+            lastSavedSnapshotRef.current = latestSnapshot;
+            setAutoSaveStatus('saved');
+          }
+        })
+        .catch(() => {
+          if (itemIdRef.current === targetItemId) {
+            setAutoSaveStatus('error');
+          }
+        });
+    }, 1200);
+
+    return () => {
+      if (autoSaveTimerRef.current !== null) {
+        window.clearTimeout(autoSaveTimerRef.current);
+        autoSaveTimerRef.current = null;
+      }
+    };
+  }, [form, isOpen, item?.id]);
+
+  const handleCloseDrawer = useCallback(() => {
+    if (autoSaveTimerRef.current !== null) {
+      window.clearTimeout(autoSaveTimerRef.current);
+      autoSaveTimerRef.current = null;
+    }
+    const targetId = itemIdRef.current;
+    const latestForm = formRef.current;
+    const latestSnapshot = JSON.stringify(latestForm);
+    if (
+      targetId &&
+      latestForm.title.trim() &&
+      latestSnapshot !== lastSavedSnapshotRef.current
+    ) {
+      lastSavedSnapshotRef.current = latestSnapshot;
+      void onSaveRef.current(latestForm, targetId).catch(() => {
+        // non-blocking flush on close
+      });
+    }
+    onClose();
+  }, [onClose]);
 
   if (!isOpen) return null;
 
@@ -152,9 +257,22 @@ export function ContentStudioDrawer({
   const handleSaveClick = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.title.trim()) return;
+    if (autoSaveTimerRef.current !== null) {
+      window.clearTimeout(autoSaveTimerRef.current);
+      autoSaveTimerRef.current = null;
+    }
+
+    const serialized = JSON.stringify(form);
+    if (item?.id && serialized === lastSavedSnapshotRef.current) {
+      onClose();
+      return;
+    }
+
     setSaving(true);
     try {
       await onSave(form, item?.id);
+      lastSavedSnapshotRef.current = serialized;
+      setAutoSaveStatus('saved');
       onClose();
     } finally {
       setSaving(false);
@@ -347,6 +465,27 @@ export function ContentStudioDrawer({
             </h2>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
+            {item?.id && autoSaveStatus !== 'idle' && (
+              <span
+                className={`hidden md:inline-flex items-center px-2.5 py-1 text-[11px] font-mono border ${
+                  autoSaveStatus === 'saving'
+                    ? 'bg-amber-50 text-amber-800 border-amber-200'
+                    : autoSaveStatus === 'error'
+                      ? 'bg-red-50 text-red-700 border-red-200'
+                      : autoSaveStatus === 'pending'
+                        ? 'bg-stone-50 text-stone-600 border-stone-200'
+                        : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                }`}
+              >
+                {autoSaveStatus === 'saving'
+                  ? 'Menyimpan otomatis...'
+                  : autoSaveStatus === 'error'
+                    ? 'Gagal auto-simpan'
+                    : autoSaveStatus === 'pending'
+                      ? 'Perubahan belum tersimpan...'
+                      : 'Tersimpan ke semua menu ✓'}
+              </span>
+            )}
             <button
               type="button"
               onClick={() => setIsFullWidth((prev) => !prev)}
@@ -367,7 +506,7 @@ export function ContentStudioDrawer({
             </button>
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleCloseDrawer}
               aria-label="Tutup studio konten"
               className="p-2.5 text-stone-500 hover:text-stone-900 hover:bg-stone-100 transition-colors cursor-pointer min-h-[44px] min-w-[44px] flex items-center justify-center"
             >
@@ -873,6 +1012,14 @@ export function ContentStudioDrawer({
                   title={form.title}
                   targetAccount={form.targetAccount}
                   seoCaption={form.seoCaption}
+                  isSavedItem={Boolean(item?.id)}
+                  autoSaveStatus={autoSaveStatus}
+                  onChangeOutline={(nextOutline) =>
+                    setForm((prev) => ({
+                      ...prev,
+                      carouselOutline: nextOutline,
+                    }))
+                  }
                 />
 
                 <PhotoPromptDirector
@@ -1340,7 +1487,7 @@ export function ContentStudioDrawer({
             <div className="flex items-center gap-3 w-full sm:w-auto">
               <button
                 type="button"
-                onClick={onClose}
+                onClick={handleCloseDrawer}
                 className="flex-1 sm:flex-none px-4 py-2.5 sm:py-2 text-xs font-medium text-stone-700 bg-white border border-stone-300 hover:bg-stone-50 cursor-pointer min-h-[44px] sm:min-h-0"
               >
                 Tutup

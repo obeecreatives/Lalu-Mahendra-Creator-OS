@@ -17,6 +17,8 @@ import {
   ImagePlus,
   Images,
   Layers,
+  PenLine,
+  Plus,
   Trash2,
 } from 'lucide-react';
 import type { TargetAccount } from '../types/creator';
@@ -207,6 +209,22 @@ function buildCssScrimGradient(textPosition: SlideTextPosition, scrimOpacity: nu
   return `linear-gradient(180deg, ${parts.join(', ')})`;
 }
 
+function sanitizeOutlineField(value: string): string {
+  return (value || '').replace(/\|/g, '/').replace(/\r?\n+/g, ' ').trim();
+}
+
+export function serializeCarouselOutline(slides: ParsedSlide[]): string {
+  const formatted = slides.map((slide, idx) => {
+    const label = `Slide ${idx + 1}`;
+    const cleanHeadline = sanitizeOutlineField(slide.headline);
+    const cleanBody = sanitizeOutlineField(slide.body);
+    return cleanBody
+      ? `${label}: ${cleanHeadline} — ${cleanBody}`
+      : `${label}: ${cleanHeadline} —`;
+  });
+  return formatted.join(' | ').slice(0, 2500);
+}
+
 export function parseCarouselOutline(rawOutline: string, fallbackTitle: string): ParsedSlide[] {
   const cleaned = (rawOutline || '').trim();
   if (!cleaned) {
@@ -215,7 +233,7 @@ export function parseCarouselOutline(rawOutline: string, fallbackTitle: string):
         index: 1,
         label: 'Slide 1',
         headline: fallbackTitle || 'Judul Cover Carousel',
-        body: 'Isi kolom Kerangka Carousel Turunan di atas (pisahkan tiap slide dengan tanda | atau baris baru), atau unggah foto langsung untuk membuat postingan 4:5.',
+        body: 'Edit teks slide ini langsung di panel sebelah kanan, atau isi Kerangka Carousel Turunan di atas.',
       },
     ];
   }
@@ -233,9 +251,20 @@ export function parseCarouselOutline(rawOutline: string, fallbackTitle: string):
   }
 
   return segments.map((seg, idx) => {
-    const match = seg.match(/^(Slide\s*\d+)\s*[:.-]\s*(.+)$/i);
+    const match = seg.match(/^(Slide\s*\d+)\s*[:.-]\s*([\s\S]*)$/i);
     const label = match ? match[1].replace(/\s+/, ' ') : `Slide ${idx + 1}`;
     const content = match ? match[2].trim() : seg;
+
+    // Exact separator written by the per-slide editor ("Headline — Body" or "Headline —")
+    const emDashMatch = content.match(/^(?:([\s\S]*?)\s+)?—(?:\s+([\s\S]*))?$/);
+    if (emDashMatch) {
+      return {
+        index: idx + 1,
+        label,
+        headline: (emDashMatch[1] || '').trim(),
+        body: (emDashMatch[2] || '').trim(),
+      };
+    }
 
     const splitSentence = content.match(/^(.+?)(?:\s+[-—:]\s+|\.\s+)(.+)$/);
     if (splitSentence && splitSentence[1].length <= 95) {
@@ -761,6 +790,9 @@ interface CarouselStudioPreviewProps {
   title: string;
   targetAccount: TargetAccount;
   seoCaption: string;
+  onChangeOutline?: (nextOutline: string) => void;
+  autoSaveStatus?: 'idle' | 'pending' | 'saving' | 'saved' | 'error';
+  isSavedItem?: boolean;
 }
 
 export function CarouselStudioPreview({
@@ -769,6 +801,9 @@ export function CarouselStudioPreview({
   title,
   targetAccount,
   seoCaption,
+  onChangeOutline,
+  autoSaveStatus = 'idle',
+  isSavedItem = false,
 }: CarouselStudioPreviewProps) {
   const [expanded, setExpanded] = useState(false);
   const [postMode, setPostMode] = useState<'carousel' | 'single'>('carousel');
@@ -933,6 +968,67 @@ export function CarouselStudioPreview({
       }
       return next;
     });
+  };
+
+  const handleUpdateSlideText = (
+    slideIndex: number,
+    patch: { headline?: string; body?: string }
+  ) => {
+    if (!onChangeOutline) return;
+    const nextSlides = parsedSlides.map((s) =>
+      s.index === slideIndex
+        ? {
+            ...s,
+            headline: patch.headline !== undefined ? patch.headline : s.headline,
+            body: patch.body !== undefined ? patch.body : s.body,
+          }
+        : s
+    );
+    onChangeOutline(serializeCarouselOutline(nextSlides));
+  };
+
+  const handleAddSlide = () => {
+    if (!onChangeOutline) return;
+    const nextNumber = parsedSlides.length + 1;
+    const nextSlides: ParsedSlide[] = [
+      ...parsedSlides,
+      {
+        index: nextNumber,
+        label: `Slide ${nextNumber}`,
+        headline: `Poin Utama Slide ${nextNumber}`,
+        body: 'Tambahkan ringkasan atau ajakan diskusi pada slide ini.',
+      },
+    ];
+    onChangeOutline(serializeCarouselOutline(nextSlides));
+    setPostMode('carousel');
+    setSelectedIdx(nextSlides.length - 1);
+  };
+
+  const handleDeleteSlide = (targetIndex: number) => {
+    if (!onChangeOutline || parsedSlides.length <= 1) return;
+    const filtered = parsedSlides
+      .filter((s) => s.index !== targetIndex)
+      .map((s, idx) => ({
+        ...s,
+        index: idx + 1,
+        label: `Slide ${idx + 1}`,
+      }));
+
+    setSlideConfigs((prev) => {
+      const shifted: Record<number, SlideVisualConfig> = {};
+      Object.entries(prev).forEach(([k, cfg]) => {
+        const num = Number(k);
+        if (num < targetIndex) {
+          shifted[num] = cfg;
+        } else if (num > targetIndex) {
+          shifted[num - 1] = cfg;
+        }
+      });
+      return shifted;
+    });
+
+    onChangeOutline(serializeCarouselOutline(filtered));
+    setSelectedIdx((prevIdx) => Math.max(0, Math.min(prevIdx, filtered.length - 1)));
   };
 
   const handleCanvasDrop = (e: DragEvent<HTMLDivElement>) => {
@@ -1579,8 +1675,109 @@ export function CarouselStudioPreview({
               </div>
             </div>
 
-            {/* Right Column: Photo Controls + Typography/Placement Controls + Slide List */}
+            {/* Right Column: Slide Text Editor + Photo Controls + Typography/Placement Controls + Slide List */}
             <div className="space-y-3">
+              {/* 0. Direct Per-Slide Text & Script Editor */}
+              {onChangeOutline && (
+                <div className="p-3.5 bg-white border border-stone-200 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <PenLine className="w-3.5 h-3.5 text-[#1E3A8A]" aria-hidden="true" />
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-stone-700">
+                        Edit Teks {postMode === 'single' ? 'Foto Tunggal' : activeSlide.label}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {isSavedItem ? (
+                        <span
+                          className={`text-[10px] font-mono px-2 py-0.5 border ${
+                            autoSaveStatus === 'saving'
+                              ? 'bg-amber-50 text-amber-800 border-amber-200'
+                              : autoSaveStatus === 'error'
+                                ? 'bg-red-50 text-red-700 border-red-200'
+                                : autoSaveStatus === 'pending'
+                                  ? 'bg-stone-50 text-stone-600 border-stone-200'
+                                  : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                          }`}
+                        >
+                          {autoSaveStatus === 'saving'
+                            ? 'Menyimpan otomatis...'
+                            : autoSaveStatus === 'error'
+                              ? 'Gagal auto-simpan'
+                              : autoSaveStatus === 'pending'
+                                ? 'Menunggu simpan...'
+                                : 'Auto-simpan aktif ✓'}
+                        </span>
+                      ) : (
+                        <span className="text-[10px] text-stone-500">
+                          Klik Simpan ke Pipeline untuk menyimpan konten baru
+                        </span>
+                      )}
+
+                      {postMode === 'carousel' && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={handleAddSlide}
+                            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-[#1E3A8A] bg-[#F4F0E8] border border-stone-300 hover:bg-stone-200/70 cursor-pointer"
+                          >
+                            <Plus className="w-3 h-3" aria-hidden="true" />
+                            <span>Tambah Slide</span>
+                          </button>
+                          {parsedSlides.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteSlide(activeSlide.index)}
+                              className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-red-700 bg-white border border-stone-200 hover:bg-red-50 cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" aria-hidden="true" />
+                              <span>Hapus Slide</span>
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-stone-600 mb-1">
+                        Headline / Kalimat Utama ({activeSlide.label})
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={220}
+                        value={activeSlide.headline}
+                        onChange={(e) =>
+                          handleUpdateSlideText(activeSlide.index, {
+                            headline: e.target.value,
+                          })
+                        }
+                        placeholder="Tulis headline tajam untuk slide ini..."
+                        className="w-full px-3 py-1.5 bg-[#FBF9F5] border border-stone-300 text-xs sm:text-sm font-medium text-stone-900 focus:outline-none focus:border-[#1E3A8A]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-stone-600 mb-1">
+                        Subteks / Penjelasan (Opsional)
+                      </label>
+                      <textarea
+                        rows={2}
+                        maxLength={400}
+                        value={activeSlide.body}
+                        onChange={(e) =>
+                          handleUpdateSlideText(activeSlide.index, {
+                            body: e.target.value,
+                          })
+                        }
+                        placeholder="Kosongkan jika slide hanya memakai Headline..."
+                        className="w-full px-3 py-1.5 bg-[#FBF9F5] border border-stone-300 text-xs text-stone-800 focus:outline-none focus:border-[#1E3A8A]"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {/* 1. Photo Attachment & Layout Panel */}
               <div className="p-3.5 bg-[#FBF9F5] border border-stone-200 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
