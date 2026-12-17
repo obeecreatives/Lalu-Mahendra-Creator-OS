@@ -73,6 +73,8 @@ export interface ContentItem {
   tiktokPublishStatus: PublishStatus;
   sourcePortfolioRef: string;
   visualPrompt?: string;
+  seoArticle?: string;
+  facebookPost?: string;
   views: number;
   reach: number;
   nonFollowerPct: number;

@@ -214,6 +214,16 @@
           "maxLength": 3000,
           "description": "Optional saved Google AI Pro photo/poster art-direction prompt for design team and Gemini/Google Flow."
         },
+        "seoArticle": {
+          "type": "string",
+          "maxLength": 20000,
+          "description": "Optional SEO article converted from content research/script in simple Dahlan Iskan narrative style with grounded statistics."
+        },
+        "facebookPost": {
+          "type": "string",
+          "maxLength": 6000,
+          "description": "Optional Facebook storytelling post converted from the SEO article."
+        },
         "views": { "type": "number" },
         "reach": { "type": "number" },
         "nonFollowerPct": { "type": "number" },

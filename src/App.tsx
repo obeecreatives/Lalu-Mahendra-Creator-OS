@@ -129,7 +129,9 @@ export default function App() {
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<ContentItem | null>(null);
-  const [drawerTab, setDrawerTab] = useState<'research' | 'script' | 'metrics'>('research');
+  const [drawerTab, setDrawerTab] = useState<'research' | 'script' | 'article' | 'metrics'>(
+    'research'
+  );
   const [teleprompterSession, setTeleprompterSession] = useState<{
     queue: ContentItem[];
     initialId: string;
@@ -280,7 +282,7 @@ export default function App() {
 
   const openEditDrawer = (
     item: ContentItem,
-    tab: 'research' | 'script' | 'metrics' = 'research'
+    tab: 'research' | 'script' | 'article' | 'metrics' = 'research'
   ) => {
     setEditingItem(item);
     setDrawerTab(tab);

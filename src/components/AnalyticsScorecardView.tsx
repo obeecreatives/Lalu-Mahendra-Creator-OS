@@ -14,7 +14,7 @@ interface AnalyticsScorecardViewProps {
   snapshots: WeeklySnapshot[];
   activePhase: StrategyPhase;
   canDeleteSnapshot?: boolean;
-  onOpenItem: (item: ContentItem, tab?: 'research' | 'script' | 'metrics') => void;
+  onOpenItem: (item: ContentItem, tab?: 'research' | 'script' | 'article' | 'metrics') => void;
   onSaveSnapshot: (
     data: Omit<WeeklySnapshot, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>
   ) => Promise<void>;

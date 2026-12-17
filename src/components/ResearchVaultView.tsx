@@ -19,7 +19,7 @@ interface ResearchVaultViewProps {
   items: ContentItem[];
   missingBatchCount?: number;
   onImportBlueprintBatch?: () => Promise<void>;
-  onOpenItem: (item: ContentItem, tab?: 'research' | 'script' | 'metrics') => void;
+  onOpenItem: (item: ContentItem, tab?: 'research' | 'script' | 'article' | 'metrics') => void;
   onQuickCreateFromAngle: (
     seed: Omit<ContentItem, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>
   ) => Promise<void>;
@@ -630,7 +630,27 @@ export function ResearchVaultView({
                   )}
                   <div className="pt-2 border-t border-stone-100 flex items-center justify-between gap-2 text-[11px] text-stone-500">
                     <span className="truncate">{item.targetAccount}</span>
-                    <span className="text-[#1E3A8A] shrink-0">{item.viralTrigger}</span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span
+                        role="button"
+                        tabIndex={0}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenItem(item, 'article');
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            onOpenItem(item, 'article');
+                          }
+                        }}
+                        className="px-2 py-0.5 bg-[#F4F0E8] border border-stone-300 text-stone-800 hover:border-[#1E3A8A] hover:text-[#1E3A8A] font-medium"
+                      >
+                        {item.seoArticle ? 'SEO & FB ✓' : 'Convert SEO & FB'}
+                      </span>
+                      <span className="text-[#1E3A8A]">{item.viralTrigger}</span>
+                    </div>
                   </div>
                 </button>
               );
@@ -685,7 +705,17 @@ export function ResearchVaultView({
                         </div>
                       </td>
                       <td className="py-3.5 px-4 whitespace-nowrap text-xs font-mono text-stone-800">
-                        {stageName}
+                        <div>{stageName}</div>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenItem(item, 'article');
+                          }}
+                          className="mt-1.5 px-2 py-0.5 text-[11px] font-sans font-medium bg-[#F4F0E8] border border-stone-300 text-stone-800 hover:border-[#1E3A8A] hover:text-[#1E3A8A] transition-colors cursor-pointer"
+                        >
+                          {item.seoArticle ? 'Artikel SEO & FB ✓' : 'Convert SEO & FB'}
+                        </button>
                       </td>
                     </tr>
                   );

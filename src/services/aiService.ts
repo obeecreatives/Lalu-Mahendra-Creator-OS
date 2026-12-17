@@ -78,7 +78,7 @@ function cleanClientAiError(raw: string | undefined, status: number): string {
   return raw;
 }
 
-async function postAi<T>(body: Record<string, unknown>): Promise<T> {
+async function postAi<T>(body: Record<string, unknown>, timeoutMs = 16000): Promise<T> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     throw new Error('Perangkat Anda sedang offline. Sambungkan internet untuk memakai fitur AI.');
   }
@@ -88,7 +88,7 @@ async function postAi<T>(body: Record<string, unknown>): Promise<T> {
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 16000);
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
     const retryDelayMs = attempt === 0 ? 750 : 1650;
 
     try {
@@ -397,5 +397,74 @@ export async function requestSlideSubtitles(params: {
     ...params,
   });
 }
+
+export interface SeoStatsHighlight {
+  claim: string;
+  sourceName: string;
+  comparisonNote: string;
+}
+
+export interface SeoArticleResult {
+  metaTitle: string;
+  metaDescription: string;
+  slug: string;
+  primaryKeyword: string;
+  secondaryKeywords: string[];
+  authorityAngleSummary: string;
+  statsHighlights: SeoStatsHighlight[];
+  articleMarkdown: string;
+  sources: BenchmarkSource[];
+}
+
+export type FacebookPostStyle = 'dahlan-story' | 'data-edukasi' | 'opini-diskusi';
+
+export interface FacebookPostResult {
+  postText: string;
+  hookOptions: string[];
+  engagementQuestion: string;
+}
+
+export async function requestSeoArticle(params: {
+  title: string;
+  pillar?: string;
+  targetAccount?: string;
+  researchSource?: string;
+  researchInsight?: string;
+  hook3s?: string;
+  body30s?: string;
+  cta15s?: string;
+  carouselOutline?: string;
+  seoCaption?: string;
+  hashtags?: string;
+  reframeAuthority?: boolean;
+  customDirection?: string;
+}): Promise<SeoArticleResult> {
+  return postAi<SeoArticleResult>(
+    {
+      action: 'seo-article',
+      ...params,
+    },
+    36000
+  );
+}
+
+export async function requestFacebookPost(params: {
+  title: string;
+  seoArticle: string;
+  targetAccount?: string;
+  pillar?: string;
+  reframeAuthority?: boolean;
+  postStyle?: FacebookPostStyle;
+  articleUrl?: string;
+}): Promise<FacebookPostResult> {
+  return postAi<FacebookPostResult>(
+    {
+      action: 'facebook-post',
+      ...params,
+    },
+    24000
+  );
+}
+
 
 

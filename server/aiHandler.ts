@@ -150,6 +150,36 @@ export interface AiSlideSubtitlesInput {
   slides: SlideSubtitleTargetInput[];
 }
 
+export interface AiSeoArticleInput {
+  action: 'seo-article';
+  title: string;
+  pillar?: string;
+  targetAccount?: string;
+  researchSource?: string;
+  researchInsight?: string;
+  hook3s?: string;
+  body30s?: string;
+  cta15s?: string;
+  carouselOutline?: string;
+  seoCaption?: string;
+  hashtags?: string;
+  reframeAuthority?: boolean;
+  customDirection?: string;
+}
+
+export type FacebookPostStyle = 'dahlan-story' | 'data-edukasi' | 'opini-diskusi';
+
+export interface AiFacebookPostInput {
+  action: 'facebook-post';
+  title: string;
+  seoArticle: string;
+  targetAccount?: string;
+  pillar?: string;
+  reframeAuthority?: boolean;
+  postStyle?: FacebookPostStyle;
+  articleUrl?: string;
+}
+
 export type AiRequestPayload =
   | AiReframeInput
   | AiScriptInput
@@ -160,7 +190,9 @@ export type AiRequestPayload =
   | AiPhotoPromptInput
   | AiBrollPromptInput
   | AiAnalyzeFootageInput
-  | AiSlideSubtitlesInput;
+  | AiSlideSubtitlesInput
+  | AiSeoArticleInput
+  | AiFacebookPostInput;
 
 export class AiHttpError extends Error {
   statusCode: number;
@@ -1133,6 +1165,90 @@ function extractGroundedSources(
   }
 
   return sources;
+}
+
+function extractInteractionCitationSources(
+  steps: Array<{
+    type?: string;
+    content?: Array<{
+      type?: string;
+      text?: string;
+      annotations?: Array<{ type?: string; url?: string; title?: string }>;
+    }>;
+  }> | undefined
+): Array<{ title: string; url: string }> {
+  if (!Array.isArray(steps)) return [];
+  const seen = new Set<string>();
+  const sources: Array<{ title: string; url: string }> = [];
+
+  for (const step of steps) {
+    if (step?.type !== 'model_output') continue;
+    for (const block of step.content ?? []) {
+      if (block?.type !== 'text') continue;
+      for (const ann of block.annotations ?? []) {
+        if (ann?.type !== 'url_citation' || !ann.url) continue;
+        const uri = ann.url.trim();
+        if (!uri.startsWith('https://') && !uri.startsWith('http://')) continue;
+        const normalized = uri.replace(/\/+$/, '');
+        if (seen.has(normalized)) continue;
+        seen.add(normalized);
+
+        let title = (ann.title || '').trim();
+        if (!title) {
+          try {
+            title = new URL(uri).hostname;
+          } catch {
+            title = uri;
+          }
+        }
+        sources.push({ title: title.slice(0, 120), url: uri });
+        if (sources.length >= 8) return sources;
+      }
+    }
+  }
+
+  return sources;
+}
+
+function extractInteractionOutputText(interaction: {
+  output_text?: string;
+  steps?: Array<{
+    type?: string;
+    content?: Array<{ type?: string; text?: string }>;
+  }>;
+}): string {
+  if (typeof interaction.output_text === 'string' && interaction.output_text.trim()) {
+    return interaction.output_text;
+  }
+  const steps = interaction.steps ?? [];
+  for (let i = steps.length - 1; i >= 0; i--) {
+    const step = steps[i];
+    if (step?.type !== 'model_output') continue;
+    const text = (step.content ?? [])
+      .filter((b) => b?.type === 'text' && typeof b.text === 'string')
+      .map((b) => b.text as string)
+      .join('\n')
+      .trim();
+    if (text) return text;
+  }
+  return '';
+}
+
+const DAHLAN_ISKAN_STYLE_GUIDE = `GAYA PENULISAN INSPIRASI CATATAN HARIAN DAHLAN ISKAN (WAJIB DITERAPKAN):
+1. KALIMAT SANGAT PENDEK & LUGAS:
+   - Pecah kalimat panjang menjadi kalimat-kalimat pendek yang jernih. Satu gagasan satu kalimat.
+   - Boleh sesekali menyelipkan kalimat penekanan 1–3 kata untuk menjaga ritme, misalnya: "Begitulah." "Nyata." "Itu faktanya." "Sederhana saja." "Masalahnya di situ."
+2. PARAGRAF SUPER PENDEK (NYAMAN DI LAYAR HP):
+   - Tiap paragraf maksimal 1–2 kalimat saja, lalu ganti baris kosong. Jangan membuat blok tembok teks yang padat.
+3. BAHASA SEDERHANA & MEMBUMI (SEPERTI NGOBROL CERDAS DI WARUNG KOPI):
+   - Hindari bahasa makalah akademik, istilah birokrasi kaku, atau kata klise motivasi ("di era digital yang serba cepat", "sebagaimana kita ketahui", "sinergi kolaboratif").
+   - Jika menyebut istilah teknis, desain, atau statistik riset, langsung jelaskan maknanya dengan analogi usaha atau praktik lapangan yang mudah dicerna siapa saja.
+4. ALUR STORYTELLING BERBASIS OBSERVASI NYATA:
+   - Mulai dengan kejadian kecil, kegelisahan nyata di studio/bisnis, atau fakta kontras yang bikin orang berhenti membaca.
+   - Sisipkan data statistik dan komparasi secara mengalir di dalam cerita—seolah Anda sedang bercerita sambil menunjuk angka nyata, bukan membacakan tabel laporan.`;
+
+function sanitizeAgencySpelling(input: string): string {
+  return input.replace(/\bobee\s*creatives\b/gi, 'obeecreatives');
 }
 
 export async function handleAiRequest(payload: AiRequestPayload) {
@@ -2537,6 +2653,485 @@ ATURAN KREDIBILITAS & ANTI-HALUSINASI (WAJIB DIPATUHI):
         jsonContract,
       },
     }).then((res) => normalizeSubtitlesResult(res as Record<string, unknown>));
+  }
+
+  if (payload.action === 'seo-article') {
+    const title = (payload.title || '').trim();
+    const researchInsight = (payload.researchInsight || '').trim();
+    const body30s = (payload.body30s || '').trim();
+    if (!title && !researchInsight && !body30s) {
+      throw new AiHttpError(
+        400,
+        'Isi minimal Judul Konten, Insight Riset, atau Naskah terlebih dahulu sebelum mengonversi menjadi Artikel SEO.'
+      );
+    }
+
+    const reframeAuthority = Boolean(payload.reframeAuthority);
+    const customDirection = (payload.customDirection || '').trim().slice(0, 300);
+
+    const contentContext = [
+      `Judul / Topik Konten: ${title || 'Topik Studio & Strategi Bisnis'}`,
+      payload.pillar ? `Pilar Strategi: ${payload.pillar}` : '',
+      payload.targetAccount ? `Akun Asal: ${payload.targetAccount}` : '',
+      payload.researchSource ? `Sumber Riset Internal: ${payload.researchSource}` : '',
+      researchInsight ? `Insight Riset Internal: ${researchInsight}` : '',
+      payload.hook3s ? `Hook Awal (0-3 dtk): ${payload.hook3s}` : '',
+      body30s ? `Materi Inti / Skrip: ${body30s}` : '',
+      payload.cta15s ? `Kesimpulan / CTA: ${payload.cta15s}` : '',
+      payload.carouselOutline ? `Kerangka Carousel: ${payload.carouselOutline}` : '',
+      payload.seoCaption ? `Caption Ringkas: ${payload.seoCaption}` : '',
+      payload.hashtags ? `Tagar Referensi: ${payload.hashtags}` : '',
+      customDirection ? `Catatan Fokus SEO / Keyword dari Kreator: ${customDirection}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const angleInstruction = reframeAuthority
+      ? `MODE ANGLE: REFRAME KE OTORITAS / CREATIVE DIRECTOR (AKTIF)
+- Ubah sudut pandang artikel ini agar terdengar dari kacamata seorang Creative Director, Founder studio kreatif (obeecreatives), dan Praktisi Operasional (@lalumahendra).
+- Jangan menulis seperti tutorial pemula. Fokus pada dampak komersial, psikologi pembeli, disiplin eksekusi tim, margin bisnis, dan realitas di lapangan.`
+      : `MODE ANGLE: ALAMI SESUAI KONTEN ASLI
+- Pertahankan sudut pandang asli dari materi/naskah di atas, namun pertajam alur ceritanya agar enak dibaca, membumi, dan meyakinkan.`;
+
+    const buildSeoPrompt = (webContextBlock?: string) => `Ubah materi konten kreator berikut menjadi ARTIKEL SEO BERKUALITAS TINGGI berbahasa Indonesia yang siap terbit di blog/website.
+
+${DAHLAN_ISKAN_STYLE_GUIDE}
+
+${angleInstruction}
+
+MATERI KONTEN SUMBER:
+${contentContext}
+${
+  webContextBlock
+    ? `\nCUPLIKAN DATA HASIL PENCARIAN WEB AKTUAL:\n${webContextBlock}\n`
+    : ''
+}
+SYARAT DATA STATISTIK, KOMPARASI & ANTI-HALUSINASI:
+1. ${
+      webContextBlock
+        ? 'WAJIB perkuat argumen artikel dengan angka statistik dan komparasi nyata HANYA dari cuplikan hasil pencarian web aktual di atas atau materi riset kreator.'
+        : 'WAJIB gunakan alat Google Search untuk mencari data statistik, survei, atau fakta industri kredibel terbaru (Indonesia maupun global, misalnya BPS, Kemenkop UKM, APJII, We Are Social, McKinsey, HubSpot, Nielsen, atau riset industri relevan) guna memperkuat artikel dengan angka nyata dan komparasi.'
+    }
+2. DILARANG KERAS mengarang angka persentase, tahun, atau nama lembaga riset yang tidak ditemukan dari pencarian aktual. Jika data spesifik tidak ditemukan, jelaskan mekanisme komparasi praktis secara jujur tanpa memalsukan angka.
+3. Buat struktur artikel SEO yang ramah mesin pencari sekaligus nyaman dibaca manusia:
+   - Judul utama (# H1) yang menggugah rasa ingin tahu, bukan clickbait murahan.
+   - Pembuka pendek 3–4 paragraf tipis yang langsung membawa pembaca ke situasi nyata.
+   - Minimal 3–4 subjudul (## H2) yang mengandung kata kunci alami dan alur logis (termasuk 1 bagian khusus komparasi data/fakta vs kebiasaan keliru di lapangan).
+   - Panjang artikel sekitar 550–850 kata, penuh paragraf pendek 1–2 kalimat, kalimat sederhana, dan penutup yang memicu perenungan praktis.
+   - Selalu tulis nama agensi persis "obeecreatives" (huruf kecil semua dan menyatu) jika menyebut agensi.
+
+Kembalikan HANYA JSON murni (tanpa pembuka, penutup, atau markdown fence \`\`\`json) dengan struktur persis:
+{
+  "metaTitle": "judul SEO 50-65 karakter",
+  "metaDescription": "deskripsi meta 130-160 karakter yang menarik diklik",
+  "slug": "slug-url-seo-huruf-kecil-tanpa-spasi",
+  "primaryKeyword": "kata kunci utama SEO",
+  "secondaryKeywords": ["keyword 2", "keyword 3", "keyword 4"],
+  "authorityAngleSummary": "1 kalimat ringkasan sudut pandang utama yang dipakai artikel ini",
+  "statsHighlights": [
+    {
+      "claim": "fakta angka/statistik spesifik yang berhasil diverifikasi (1 kalimat)",
+      "sourceName": "nama lembaga/publikasi + tahun bila ada",
+      "comparisonNote": "komparasi sederhana agar mudah dipahami pembaca awam"
+    }
+  ],
+  "articleMarkdown": "isi lengkap artikel SEO dalam format Markdown (# Judul, ## Subjudul, paragraf super pendek 1-2 kalimat gaya Dahlan Iskan)"
+}`;
+
+    const normalizeSeoArticleResult = (
+      raw: Record<string, unknown>,
+      sources: Array<{ title: string; url: string }>
+    ) => {
+      const articleMarkdown = sanitizeAgencySpelling(
+        String(raw.articleMarkdown || '').trim()
+      ).slice(0, 19500);
+
+      if (!articleMarkdown || articleMarkdown.length < 120) {
+        throw new AiHttpError(
+          502,
+          'AI belum menghasilkan naskah Artikel SEO yang lengkap. Silakan klik generate ulang.'
+        );
+      }
+
+      const rawKeywords = Array.isArray(raw.secondaryKeywords) ? raw.secondaryKeywords : [];
+      const secondaryKeywords = rawKeywords
+        .map((k) => String(k || '').trim())
+        .filter(Boolean)
+        .slice(0, 6);
+
+      const rawStats = Array.isArray(raw.statsHighlights) ? raw.statsHighlights : [];
+      const statsHighlights = rawStats
+        .slice(0, 4)
+        .map((s) => {
+          const row = (s && typeof s === 'object' ? s : {}) as Record<string, unknown>;
+          return {
+            claim: sanitizeAgencySpelling(String(row.claim || '').trim()).slice(0, 300),
+            sourceName: String(row.sourceName || 'Sumber Riset').trim().slice(0, 120),
+            comparisonNote: sanitizeAgencySpelling(String(row.comparisonNote || '').trim()).slice(
+              0,
+              260
+            ),
+          };
+        })
+        .filter((s) => s.claim.length > 0);
+
+      const rawSlug = String(raw.slug || title || 'artikel-seo')
+        .toLowerCase()
+        .replace(/[^a-z0-9\s-]/g, '')
+        .trim()
+        .replace(/\s+/g, '-')
+        .replace(/-+/g, '-')
+        .slice(0, 90);
+
+      return {
+        metaTitle: sanitizeAgencySpelling(String(raw.metaTitle || title).trim()).slice(0, 80),
+        metaDescription: sanitizeAgencySpelling(String(raw.metaDescription || '').trim()).slice(
+          0,
+          180
+        ),
+        slug: rawSlug || 'artikel-seo',
+        primaryKeyword: String(raw.primaryKeyword || title).trim().slice(0, 80),
+        secondaryKeywords,
+        authorityAngleSummary: sanitizeAgencySpelling(
+          String(raw.authorityAngleSummary || '').trim()
+        ).slice(0, 260),
+        statsHighlights,
+        articleMarkdown,
+        sources,
+      };
+    };
+
+    const startedAt = Date.now();
+    const totalBudgetMs = 24_000;
+    const geminiKeys = getConfiguredGeminiKeys();
+    const interactionModels: Array<{
+      model: string;
+      thinkingLevel: 'low' | 'minimal';
+      attemptMs: number;
+    }> = [];
+
+    if (!isModelInCooldown('gemini-4-hydrogen', 'seoGoogleSearch')) {
+      interactionModels.push({
+        model: 'gemini-4-hydrogen',
+        thinkingLevel: 'low',
+        attemptMs: 14_000,
+      });
+    }
+    if (!isModelInCooldown('gemini-3.5-flash-lite', 'seoGoogleSearch')) {
+      interactionModels.push({
+        model: 'gemini-3.5-flash-lite',
+        thinkingLevel: 'minimal',
+        attemptMs: 11_000,
+      });
+    }
+
+    let lastSearchError: unknown = null;
+    const promptWithSearch = buildSeoPrompt();
+
+    for (const key of geminiKeys) {
+      const ai = createAiClient(key);
+      for (const cfg of interactionModels) {
+        const remaining = totalBudgetMs - (Date.now() - startedAt);
+        if (remaining < 2500) break;
+
+        try {
+          const interaction = await withTimeout(
+            ai.interactions.create({
+              model: cfg.model,
+              input: promptWithSearch,
+              system_instruction: CREATOR_PERSONA,
+              tools: [{ type: 'google_search' }],
+              generation_config: { thinking_level: cfg.thinkingLevel },
+              store: false,
+            }),
+            Math.min(cfg.attemptMs, remaining)
+          );
+
+          const rawText = extractInteractionOutputText(interaction);
+          const parsed = extractJsonObject(rawText);
+          const sources = extractInteractionCitationSources(
+            interaction.steps as Parameters<typeof extractInteractionCitationSources>[0]
+          );
+          return normalizeSeoArticleResult(parsed, sources);
+        } catch (err) {
+          lastSearchError = err;
+          const parsedErr = parseUpstreamError(err);
+          if (isTransientError(parsedErr.code, parsedErr.message) || parsedErr.code === 403 || parsedErr.code === 400) {
+            markModelCooldown(
+              cfg.model,
+              parsedErr.code === 429 ? RATE_LIMIT_COOLDOWN_MS : MODEL_COOLDOWN_MS,
+              'seoGoogleSearch'
+            );
+            continue;
+          }
+          // Non-transient parse or schema mismatch: allow fallback path below
+          break;
+        }
+      }
+    }
+
+    // Fallback: Live web search snippets + backup provider or non-tool Gemini Interaction
+    const remainingForFallback = Math.max(3000, totalBudgetMs - (Date.now() - startedAt));
+    const searchQuery = buildConciseSearchQuery(
+      `${title} ${payload.researchSource || ''}`,
+      'data statistik'
+    );
+    const snippets = searchQuery
+      ? await fetchWebSearchSnippets(searchQuery, Math.min(2800, remainingForFallback - 1800)).catch(
+          () => []
+        )
+      : [];
+
+    const snippetBlock =
+      snippets.length > 0
+        ? snippets
+            .map(
+              (s, idx) =>
+                `[${idx + 1}] Judul: ${s.title}\nURL: ${s.url}\nCuplikan: ${s.snippet}`
+            )
+            .join('\n\n')
+        : 'Tidak ada cuplikan web tambahan; fokus pada fakta internal materi kreator tanpa mengarang statistik baru.';
+
+    const fallbackPrompt = buildSeoPrompt(snippetBlock);
+    const fallbackSources = snippets.slice(0, 6).map((s) => ({ title: s.title, url: s.url }));
+    const backupProvider = getBackupProvider();
+
+    if (backupProvider) {
+      try {
+        const afterSearchRem = Math.max(2000, totalBudgetMs - (Date.now() - startedAt));
+        const backupJson = await callBackupJsonProvider(
+          backupProvider,
+          fallbackPrompt,
+          `{
+  "metaTitle": "judul SEO 50-65 karakter",
+  "metaDescription": "deskripsi meta 130-160 karakter",
+  "slug": "slug-url-seo",
+  "primaryKeyword": "kata kunci utama",
+  "secondaryKeywords": ["keyword 2", "keyword 3"],
+  "authorityAngleSummary": "1 kalimat sudut pandang utama",
+  "statsHighlights": [
+    {
+      "claim": "fakta angka/statistik spesifik",
+      "sourceName": "nama sumber",
+      "comparisonNote": "komparasi sederhana"
+    }
+  ],
+  "articleMarkdown": "isi lengkap artikel SEO Markdown gaya kalimat dan paragraf super pendek ala Dahlan Iskan"
+}`,
+          afterSearchRem
+        );
+        return normalizeSeoArticleResult(backupJson, fallbackSources);
+      } catch (backupErr) {
+        lastSearchError = backupErr;
+      }
+    }
+
+    // Final attempt via Gemini Interactions API without search tool using fetched snippets
+    for (const key of geminiKeys) {
+      const ai = createAiClient(key);
+      const rem = totalBudgetMs - (Date.now() - startedAt);
+      if (rem < 2200) break;
+      try {
+        const interaction = await withTimeout(
+          ai.interactions.create({
+            model: 'gemini-3.5-flash-lite',
+            input: fallbackPrompt,
+            system_instruction: CREATOR_PERSONA,
+            generation_config: { thinking_level: 'minimal' },
+            response_format: { type: 'text', mime_type: 'application/json' },
+            store: false,
+          }),
+          rem
+        );
+        const parsed = extractJsonObject(extractInteractionOutputText(interaction));
+        return normalizeSeoArticleResult(parsed, fallbackSources);
+      } catch (err) {
+        lastSearchError = err;
+      }
+    }
+
+    const formatted = formatReadableAiError(lastSearchError);
+    throw new AiHttpError(formatted.statusCode, formatted.message);
+  }
+
+  if (payload.action === 'facebook-post') {
+    const title = (payload.title || '').trim();
+    const seoArticle = (payload.seoArticle || '').trim();
+    if (!seoArticle || seoArticle.length < 60) {
+      throw new AiHttpError(
+        400,
+        'Buat atau isi Artikel SEO terlebih dahulu sebelum mengonversinya menjadi Postingan Facebook.'
+      );
+    }
+
+    const styleMap: Record<FacebookPostStyle, string> = {
+      'dahlan-story':
+        'Gaya Catatan Harian Dahlan Iskan: buka dengan pengamatan lapangan/kisah pendek yang langsung menyentuh rasa ingin tahu, alirkan dengan paragraf 1–2 kalimat super pendek, selipkan 1–2 data pembanding dari artikel tanpa menggurui, lalu akhiri dengan pertanyaan reflektif.',
+      'data-edukasi':
+        'Gaya Fakta & Komparasi Tajam: buka dengan angka atau kontras mengejutkan dari artikel SEO, bedah penyebabnya dengan bahasa warung kopi yang gampang dicerna, lalu ajak audiens membandingkan dengan kondisi bisnis mereka.',
+      'opini-diskusi':
+        'Gaya Opini Praktisi Pemicu Diskusi: buka dengan sikap tegas atau pandangan kontrarian terhadap kebiasaan umum di industri, topang dengan bukti data dari artikel, dan tutup dengan pertanyaan terbuka agar kolom komentar ramai berdiskusi.',
+    };
+
+    const selectedStyle: FacebookPostStyle =
+      payload.postStyle && payload.postStyle in styleMap ? payload.postStyle : 'dahlan-story';
+
+    const reframeInstruction = payload.reframeAuthority
+      ? 'Pertahankan nada otoritas Creative Director / Praktisi Lapangan yang tenang, berpengalaman, dan berbicara dari bukti nyata proyek (bukan teori).'
+      : 'Jaga nada hangat, membumi, dan mudah dipahami pembaca umum di Facebook.';
+
+    const urlInstruction = (payload.articleUrl || '').trim()
+      ? `Sertakan tautan artikel lengkap berikut di bagian bawah sebelum tagar dengan kalimat pengantar singkat yang natural: ${payload.articleUrl?.trim()}`
+      : 'Tidak perlu menyertakan tautan URL jika tidak disediakan; buat postingan Facebook berdiri utuh (zero-click value) agar algoritma Facebook mendorong jangkauan organik.';
+
+    const fbPrompt = `Konversi ARTIKEL SEO berikut menjadi POSTINGAN FACEBOOK yang natural, enak dibaca di HP, dan memancing interaksi diskusi.
+
+${DAHLAN_ISKAN_STYLE_GUIDE}
+
+GAYA POSTINGAN YANG DIPILIH:
+${styleMap[selectedStyle]}
+${reframeInstruction}
+${urlInstruction}
+
+ARTIKEL SEO SUMBER (PERTAHANKAN FAKTA & ANGKA HANYA DARI ARTIKEL INI):
+Judul: ${title || 'Catatan Lapangan'}
+Akun / Brand: ${payload.targetAccount || '@lalumahendra'}
+---
+${seoArticle.slice(0, 14000)}
+---
+
+ATURAN KETAT FORMAT FACEBOOK:
+1. "postText":
+   - WAJIB berupa teks polos siap tempel ke Facebook (DILARANG memakai sintaks Markdown seperti **, ##, ###, atau [link](url)).
+   - 2 baris pertama adalah HOOK pembuka sebelum tombol "Lihat selengkapnya / See more"—harus tajam, bebas sapaan klise ("Halo teman-teman" dilarang).
+   - Gunakan paragraf sangat pendek (1–2 kalimat per paragraf) dengan baris kosong antar paragraf.
+   - Boleh pakai poin simbol sederhana (• atau —) jika merangkum komparasi, tapi tetap ringkas dan mengalir seperti cerita.
+   - Panjang ideal 180–340 kata agar tuntas dibaca di feed Facebook tanpa membosankan.
+   - Akhiri dengan pertanyaan diskusi yang memancing komentar praktisi/pemilik bisnis, plus maksimal 3–4 tagar relevan di baris paling bawah.
+   - Tulis "obeecreatives" selalu huruf kecil menyatu.
+2. "hookOptions": beri 2 variasi alternatif kalimat pembuka 2 baris yang bisa dipilih kreator.
+3. "engagementQuestion": 1 pertanyaan penutup paling kuat untuk kolom komentar.`;
+
+    const normalizeFbResult = (raw: Record<string, unknown>) => {
+      const postText = sanitizeAgencySpelling(String(raw.postText || '').trim())
+        .replace(/^#{1,6}\s+/gm, '')
+        .replace(/\*\*([^*]+)\*\*/g, '$1')
+        .slice(0, 5800);
+
+      if (!postText || postText.length < 40) {
+        throw new AiHttpError(
+          502,
+          'AI belum menghasilkan teks Postingan Facebook yang lengkap. Silakan coba lagi.'
+        );
+      }
+
+      const hookOptions = Array.isArray(raw.hookOptions)
+        ? raw.hookOptions
+            .map((h) => sanitizeAgencySpelling(String(h || '').trim()))
+            .filter(Boolean)
+            .slice(0, 3)
+        : [];
+
+      const engagementQuestion = sanitizeAgencySpelling(
+        String(raw.engagementQuestion || '').trim()
+      ).slice(0, 280);
+
+      return {
+        postText,
+        hookOptions,
+        engagementQuestion,
+      };
+    };
+
+    const startedAt = Date.now();
+    const totalBudgetMs = 16_000;
+    const geminiKeys = getConfiguredGeminiKeys();
+    const fbModels: Array<{ model: string; thinkingLevel: 'low' | 'minimal' }> = [
+      { model: 'gemini-4-hydrogen', thinkingLevel: 'low' },
+      { model: 'gemini-3.5-flash-lite', thinkingLevel: 'minimal' },
+    ];
+
+    let lastFbErr: unknown = null;
+
+    for (const key of geminiKeys) {
+      const ai = createAiClient(key);
+      for (const cfg of fbModels) {
+        if (isModelInCooldown(cfg.model, 'facebookPost')) continue;
+        const rem = totalBudgetMs - (Date.now() - startedAt);
+        if (rem < 2200) break;
+
+        try {
+          const interaction = await withTimeout(
+            ai.interactions.create({
+              model: cfg.model,
+              input: fbPrompt,
+              system_instruction: CREATOR_PERSONA,
+              generation_config: { thinking_level: cfg.thinkingLevel },
+              response_format: {
+                type: 'text',
+                mime_type: 'application/json',
+                schema: {
+                  type: 'object',
+                  properties: {
+                    postText: {
+                      type: 'string',
+                      description:
+                        'Naskah lengkap postingan Facebook teks polos tanpa markdown ** atau ##.',
+                    },
+                    hookOptions: {
+                      type: 'array',
+                      items: { type: 'string' },
+                      description: '2 variasi kalimat pembuka alternatif untuk Facebook.',
+                    },
+                    engagementQuestion: {
+                      type: 'string',
+                      description: '1 pertanyaan pemancing komentar diskusi di akhir postingan.',
+                    },
+                  },
+                  required: ['postText', 'hookOptions', 'engagementQuestion'],
+                },
+              },
+              store: false,
+            }),
+            Math.min(10_000, rem)
+          );
+
+          const parsed = extractJsonObject(extractInteractionOutputText(interaction));
+          return normalizeFbResult(parsed);
+        } catch (err) {
+          lastFbErr = err;
+          const parsedErr = parseUpstreamError(err);
+          if (isTransientError(parsedErr.code, parsedErr.message)) {
+            markModelCooldown(
+              cfg.model,
+              parsedErr.code === 429 ? RATE_LIMIT_COOLDOWN_MS : MODEL_COOLDOWN_MS,
+              'facebookPost'
+            );
+            continue;
+          }
+          break;
+        }
+      }
+    }
+
+    const backupProvider = getBackupProvider();
+    if (backupProvider) {
+      const rem = Math.max(2000, totalBudgetMs - (Date.now() - startedAt));
+      const backupJson = await callBackupJsonProvider(
+        backupProvider,
+        fbPrompt,
+        `{
+  "postText": "postingan facebook teks polos paragraf 1-2 kalimat tanpa markdown ** atau ##",
+  "hookOptions": ["alternatif pembuka 1", "alternatif pembuka 2"],
+  "engagementQuestion": "pertanyaan pemicu komentar"
+}`,
+        rem
+      );
+      return normalizeFbResult(backupJson);
+    }
+
+    const formatted = formatReadableAiError(lastFbErr);
+    throw new AiHttpError(formatted.statusCode, formatted.message);
   }
 
   throw new AiHttpError(400, 'Aksi AI tidak dikenali.');

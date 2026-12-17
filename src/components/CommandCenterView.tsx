@@ -14,7 +14,7 @@ interface CommandCenterViewProps {
   items: ContentItem[];
   assets: PortfolioAsset[];
   activePhase: StrategyPhase;
-  onOpenItem: (item: ContentItem, tab?: 'research' | 'script' | 'metrics') => void;
+  onOpenItem: (item: ContentItem, tab?: 'research' | 'script' | 'article' | 'metrics') => void;
   onCreateNew: () => void;
   onNavigate: (view: 'research' | 'batching' | 'showcase' | 'analytics' | 'blueprint') => void;
   onStartBatchTeleprompter?: () => void;

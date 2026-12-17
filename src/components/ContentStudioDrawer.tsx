@@ -1,16 +1,36 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BarChart3, Check, Copy, ExternalLink, Maximize2, Minimize2, Play, RotateCcw, Sparkles, Trash2, X } from 'lucide-react';
+import {
+  BarChart3,
+  Check,
+  Copy,
+  ExternalLink,
+  FileText,
+  Globe,
+  Maximize2,
+  Minimize2,
+  Play,
+  RotateCcw,
+  Share2,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react';
 import {
   requestAngleReframe,
   requestCredibleBenchmarks,
+  requestFacebookPost,
   requestPostDiagnosis,
   requestRehooks,
   requestScriptPack,
+  requestSeoArticle,
   type AiDiagnosisResult,
   type BenchmarkPoint,
   type BenchmarkResult,
+  type FacebookPostResult,
+  type FacebookPostStyle,
   type ReframedAngle,
   type RehookResult,
+  type SeoArticleResult,
 } from '../services/aiService';
 import { CarouselStudioPreview } from './CarouselStudioPreview';
 import { PhotoPromptDirector } from './PhotoPromptDirector';
@@ -32,7 +52,7 @@ import {
 interface ContentStudioDrawerProps {
   item: ContentItem | null;
   isOpen: boolean;
-  initialTab?: 'research' | 'script' | 'metrics';
+  initialTab?: 'research' | 'script' | 'article' | 'metrics';
   canDelete?: boolean;
   onClose: () => void;
   onSave: (
@@ -69,6 +89,8 @@ const EMPTY_FORM: Omit<ContentItem, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'
   tiktokPublishStatus: 'manual',
   sourcePortfolioRef: '',
   visualPrompt: '',
+  seoArticle: '',
+  facebookPost: '',
   views: 0,
   reach: 0,
   nonFollowerPct: 0,
@@ -94,7 +116,9 @@ export function ContentStudioDrawer({
   onCreateFollowUp,
   onOpenTeleprompter,
 }: ContentStudioDrawerProps) {
-  const [activeTab, setActiveTab] = useState<'research' | 'script' | 'metrics'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'research' | 'script' | 'article' | 'metrics'>(
+    initialTab
+  );
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [aiLoading, setAiLoading] = useState<string | null>(null);
@@ -104,6 +128,12 @@ export function ContentStudioDrawer({
   const [insertedBenchmarks, setInsertedBenchmarks] = useState<number[]>([]);
   const [aiDiagnosis, setAiDiagnosis] = useState<AiDiagnosisResult | null>(null);
   const [rehookResult, setRehookResult] = useState<RehookResult | null>(null);
+  const [reframeAuthoritySeo, setReframeAuthoritySeo] = useState<boolean>(true);
+  const [customSeoDirection, setCustomSeoDirection] = useState<string>('');
+  const [seoArticleMeta, setSeoArticleMeta] = useState<SeoArticleResult | null>(null);
+  const [fbPostStyle, setFbPostStyle] = useState<FacebookPostStyle>('dahlan-story');
+  const [fbArticleUrl, setFbArticleUrl] = useState<string>('');
+  const [fbResultMeta, setFbResultMeta] = useState<FacebookPostResult | null>(null);
   const [copiedLabel, setCopiedLabel] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isFullWidth, setIsFullWidth] = useState(false);
@@ -144,6 +174,10 @@ export function ContentStudioDrawer({
     setInsertedBenchmarks([]);
     setAiDiagnosis(null);
     setRehookResult(null);
+    setSeoArticleMeta(null);
+    setFbResultMeta(null);
+    setCustomSeoDirection('');
+    setFbArticleUrl('');
     setConfirmDelete(false);
     setAutoSaveStatus('idle');
 
@@ -153,6 +187,8 @@ export function ContentStudioDrawer({
         ...EMPTY_FORM,
         ...rest,
         visualPrompt: rest.visualPrompt || '',
+        seoArticle: rest.seoArticle || '',
+        facebookPost: rest.facebookPost || '',
       };
       setForm(hydrated);
       lastSavedSnapshotRef.current = JSON.stringify(hydrated);
@@ -444,6 +480,155 @@ export function ContentStudioDrawer({
     }
   };
 
+  const handleAiGenerateSeoArticle = async () => {
+    if (!form.title.trim() && !form.researchInsight.trim() && !form.body30s.trim()) {
+      setAiError(
+        'Isi minimal Judul Konten, Insight Riset, atau Skrip terlebih dahulu sebelum membuat Artikel SEO.'
+      );
+      return;
+    }
+    setAiError(null);
+    setAiLoading('seo-article');
+    try {
+      const res = await requestSeoArticle({
+        title: form.title,
+        pillar: PILLAR_META[form.pillar].label,
+        targetAccount: form.targetAccount,
+        researchSource: form.researchSource,
+        researchInsight: form.researchInsight,
+        hook3s: form.hook3s,
+        body30s: form.body30s,
+        cta15s: form.cta15s,
+        carouselOutline: form.carouselOutline,
+        seoCaption: form.seoCaption,
+        hashtags: form.hashtags,
+        reframeAuthority: reframeAuthoritySeo,
+        customDirection: customSeoDirection,
+      });
+      setSeoArticleMeta(res);
+      setForm((prev) => ({
+        ...prev,
+        seoArticle: res.articleMarkdown.slice(0, 20000),
+      }));
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : 'Gagal mengonversi konten ke Artikel SEO.');
+    } finally {
+      setAiLoading(null);
+    }
+  };
+
+  const handleAiGenerateFacebookPost = async () => {
+    const sourceArticle = (form.seoArticle || '').trim();
+    if (sourceArticle.length < 60) {
+      setAiError(
+        'Generate atau isi Artikel SEO terlebih dahulu agar bisa dikonversi menjadi Postingan Facebook.'
+      );
+      return;
+    }
+    setAiError(null);
+    setAiLoading('facebook-post');
+    try {
+      const res = await requestFacebookPost({
+        title: form.title,
+        seoArticle: sourceArticle,
+        targetAccount: form.targetAccount,
+        pillar: PILLAR_META[form.pillar].label,
+        reframeAuthority: reframeAuthoritySeo,
+        postStyle: fbPostStyle,
+        articleUrl: fbArticleUrl.trim() || undefined,
+      });
+      setFbResultMeta(res);
+      setForm((prev) => ({
+        ...prev,
+        facebookPost: res.postText.slice(0, 6000),
+      }));
+    } catch (err) {
+      setAiError(
+        err instanceof Error ? err.message : 'Gagal mengonversi Artikel SEO ke Postingan Facebook.'
+      );
+    } finally {
+      setAiLoading(null);
+    }
+  };
+
+  const stripMarkdownToPlainText = (md: string): string =>
+    md
+      .replace(/^#{1,6}\s+/gm, '')
+      .replace(/\*\*([^*]+)\*\*/g, '$1')
+      .replace(/\*([^*]+)\*/g, '$1')
+      .replace(/`([^`]+)`/g, '$1')
+      .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1 ($2)')
+      .replace(/^\s*[-*]\s+/gm, '• ')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+
+  const markdownToSimpleHtml = (md: string): string => {
+    const escapeHtml = (s: string) =>
+      s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const inlineFormat = (s: string) =>
+      escapeHtml(s)
+        .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+        .replace(/\*([^*]+)\*/g, '<em>$1</em>');
+
+    const lines = md.split(/\r?\n/);
+    const out: string[] = [];
+    let inList = false;
+
+    const closeList = () => {
+      if (inList) {
+        out.push('</ul>');
+        inList = false;
+      }
+    };
+
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line) {
+        closeList();
+        continue;
+      }
+      if (line.startsWith('### ')) {
+        closeList();
+        out.push(`<h3>${inlineFormat(line.slice(4))}</h3>`);
+      } else if (line.startsWith('## ')) {
+        closeList();
+        out.push(`<h2>${inlineFormat(line.slice(3))}</h2>`);
+      } else if (line.startsWith('# ')) {
+        closeList();
+        out.push(`<h1>${inlineFormat(line.slice(2))}</h1>`);
+      } else if (/^[-*•]\s+/.test(line)) {
+        if (!inList) {
+          out.push('<ul>');
+          inList = true;
+        }
+        out.push(`  <li>${inlineFormat(line.replace(/^[-*•]\s+/, ''))}</li>`);
+      } else {
+        closeList();
+        out.push(`<p>${inlineFormat(line)}</p>`);
+      }
+    }
+    closeList();
+    return out.join('\n');
+  };
+
+  const applyAlternativeFbHook = (hookText: string) => {
+    const current = (form.facebookPost || '').trim();
+    if (!current) {
+      setForm((prev) => ({ ...prev, facebookPost: hookText }));
+      return;
+    }
+    const paragraphs = current.split(/\n\s*\n/);
+    const rest = paragraphs.slice(1).join('\n\n');
+    const nextPost = rest ? `${hookText.trim()}\n\n${rest}` : hookText.trim();
+    setForm((prev) => ({ ...prev, facebookPost: nextPost.slice(0, 6000) }));
+  };
+
+  const countWords = (text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed) return 0;
+    return trimmed.split(/\s+/).length;
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-stone-900/45 backdrop-blur-[1px]">
       <div
@@ -521,7 +706,8 @@ export function ContentStudioDrawer({
             [
               { id: 'research', label: '1. Research Gate & Angle' },
               { id: 'script', label: '2. Skrip 3-30-15 & 1-to-Many' },
-              { id: 'metrics', label: '3. Analisis Metrik & Iterasi' },
+              { id: 'article', label: '3. Artikel SEO & Facebook' },
+              { id: 'metrics', label: '4. Analisis Metrik & Iterasi' },
             ] as const
           ).map((tab) => (
             <button
@@ -1193,6 +1379,397 @@ export function ContentStudioDrawer({
                       <option value="published">Sudah Terpublikasi</option>
                     </select>
                   </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'article' && (
+            <div className="space-y-6">
+              {/* Step 0: Angle & Style Controls */}
+              <div className="p-4 sm:p-5 bg-[#F4F0E8] border border-stone-200 space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-semibold text-stone-900">
+                      Konversi 2 Tahap · Konten → Artikel SEO → Postingan Facebook
+                    </p>
+                    <p className="text-xs text-stone-600 mt-0.5">
+                      Bahasa sederhana, kalimat pendek, dan paragraf ringan ala Dahlan Iskan · Diperkuat statistik &amp; komparasi Google Search.
+                    </p>
+                  </div>
+                  <span className="text-[11px] font-mono text-stone-600">
+                    Auto-simpan aktif
+                  </span>
+                </div>
+
+                <label className="flex items-start gap-3 p-3 bg-white border border-stone-200 cursor-pointer hover:border-stone-400 transition-colors">
+                  <input
+                    type="checkbox"
+                    checked={reframeAuthoritySeo}
+                    onChange={(e) => setReframeAuthoritySeo(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 accent-[#1E3A8A] cursor-pointer"
+                  />
+                  <span className="space-y-0.5">
+                    <span className="block text-xs font-semibold text-stone-900">
+                      Reframe ke Angle Otoritas / Creative Director (Opsional)
+                    </span>
+                    <span className="block text-xs text-stone-600">
+                      Jika aktif, sudut pandang tulisan diolah dari kacamata praktisi &amp; Creative Director obeecreatives (dampak bisnis, psikologi pembeli, disiplin eksekusi). Matikan jika ingin mempertahankan angle asli konten.
+                    </span>
+                  </span>
+                </label>
+
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-stone-600 mb-1.5">
+                    Fokus Keyword / Catatan Tambahan SEO (Opsional)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={240}
+                    value={customSeoDirection}
+                    onChange={(e) => setCustomSeoDirection(e.target.value)}
+                    placeholder="Misal: target keyword 'jasa foto produk umkm malang' atau bandingkan dengan foto AI"
+                    className="w-full px-3.5 py-2 bg-white border border-stone-300 text-base sm:text-sm text-stone-900 focus:outline-none focus:border-[#1E3A8A]"
+                  />
+                </div>
+              </div>
+
+              {/* Step 1: Convert Content -> SEO Article */}
+              <div className="p-4 sm:p-5 bg-white border border-stone-200 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-[11px] uppercase tracking-wider font-semibold text-stone-500">
+                      Tahap 1 · Artikel Blog / Website SEO
+                    </p>
+                    <h3 className="font-serif text-lg font-semibold text-stone-900">
+                      Artikel SEO Berbasis Data &amp; Riset
+                    </h3>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={aiLoading !== null}
+                    onClick={() => void handleAiGenerateSeoArticle()}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 sm:py-2 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-[#172D6B] disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <Globe className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>
+                      {aiLoading === 'seo-article'
+                        ? 'Meriset Data & Menulis...'
+                        : (form.seoArticle || '').trim()
+                          ? 'Generate Ulang Artikel SEO'
+                          : 'Convert ke Artikel SEO'}
+                    </span>
+                  </button>
+                </div>
+
+                {seoArticleMeta && (
+                  <div className="p-4 bg-[#FBF9F5] border border-stone-200 space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                      <div>
+                        <span className="block text-[11px] uppercase tracking-wider text-stone-500">
+                          Meta Title
+                        </span>
+                        <span className="font-semibold text-stone-900">
+                          {seoArticleMeta.metaTitle}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="block text-[11px] uppercase tracking-wider text-stone-500">
+                          Slug URL · Keyword Utama
+                        </span>
+                        <span className="font-mono text-stone-800">
+                          /{seoArticleMeta.slug} · {seoArticleMeta.primaryKeyword}
+                        </span>
+                      </div>
+                    </div>
+
+                    {seoArticleMeta.metaDescription && (
+                      <p className="text-xs text-stone-700">
+                        <strong className="text-stone-900">Meta Description:</strong>{' '}
+                        {seoArticleMeta.metaDescription}
+                      </p>
+                    )}
+
+                    {seoArticleMeta.secondaryKeywords.length > 0 && (
+                      <p className="text-xs text-stone-600">
+                        <strong className="text-stone-800">Keyword Pendukung:</strong>{' '}
+                        {seoArticleMeta.secondaryKeywords.join(' · ')}
+                      </p>
+                    )}
+
+                    {seoArticleMeta.authorityAngleSummary && (
+                      <p className="text-xs text-stone-700">
+                        <strong className="text-stone-900">Sudut Pandang Artikel:</strong>{' '}
+                        {seoArticleMeta.authorityAngleSummary}
+                      </p>
+                    )}
+
+                    {seoArticleMeta.statsHighlights.length > 0 && (
+                      <div className="pt-2 border-t border-stone-200 space-y-2">
+                        <p className="text-[11px] uppercase tracking-wider font-semibold text-stone-500">
+                          Data Statistik &amp; Komparasi Terpakai
+                        </p>
+                        <div className="space-y-2">
+                          {seoArticleMeta.statsHighlights.map((st, idx) => (
+                            <div
+                              key={idx}
+                              className="p-2.5 bg-white border border-stone-200 text-xs space-y-1"
+                            >
+                              <p className="font-medium text-stone-900">
+                                {st.claim}{' '}
+                                <span className="font-mono text-[11px] text-[#1E3A8A]">
+                                  ({st.sourceName})
+                                </span>
+                              </p>
+                              {st.comparisonNote && (
+                                <p className="text-stone-600">
+                                  Komparasi: {st.comparisonNote}
+                                </p>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {seoArticleMeta.sources.length > 0 && (
+                      <div className="pt-2 border-t border-stone-200 space-y-1.5">
+                        <p className="text-[11px] uppercase tracking-wider font-semibold text-stone-500">
+                          Sumber Rujukan Google Search
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          {seoArticleMeta.sources.map((src, idx) => (
+                            <a
+                              key={idx}
+                              href={src.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] text-[#1E3A8A] bg-white border border-stone-200 hover:border-[#1E3A8A] transition-colors"
+                            >
+                              <span className="truncate max-w-[220px]">{src.title}</span>
+                              <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
+                            </a>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                    <label className="text-xs font-semibold uppercase tracking-wider text-stone-600">
+                      Naskah Artikel SEO (Bisa Diedit Langsung)
+                    </label>
+                    <span className="text-[11px] font-mono tabular-nums text-stone-500">
+                      {countWords(form.seoArticle || '')} kata · ~
+                      {Math.max(1, Math.ceil(countWords(form.seoArticle || '') / 190))} mnt baca ·{' '}
+                      {(form.seoArticle || '').length}/20000
+                    </span>
+                  </div>
+                  <textarea
+                    rows={13}
+                    maxLength={20000}
+                    value={form.seoArticle || ''}
+                    onChange={(e) => setForm({ ...form, seoArticle: e.target.value })}
+                    placeholder="Klik 'Convert ke Artikel SEO' untuk mengubah konten ini menjadi artikel lengkap bergaya kalimat pendek ala Dahlan Iskan yang dilengkapi data Google Search..."
+                    className="w-full px-3.5 py-3 bg-white border border-stone-300 text-base sm:text-sm text-stone-900 leading-relaxed focus:outline-none focus:border-[#1E3A8A]"
+                  />
+
+                  {(form.seoArticle || '').trim().length > 0 && (
+                    <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleCopy(form.seoArticle || '', 'seo-md')}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#F4F0E8] border border-stone-300 text-stone-800 hover:bg-stone-200/70 cursor-pointer"
+                      >
+                        <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>
+                          {copiedLabel === 'seo-md' ? 'Markdown Tersalin' : 'Salin Markdown'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleCopy(
+                            stripMarkdownToPlainText(form.seoArticle || ''),
+                            'seo-plain'
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-white border border-stone-300 text-stone-800 hover:bg-stone-50 cursor-pointer"
+                      >
+                        <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>
+                          {copiedLabel === 'seo-plain'
+                            ? 'Teks Polos Tersalin'
+                            : 'Salin Teks Polos'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleCopy(markdownToSimpleHtml(form.seoArticle || ''), 'seo-html')
+                        }
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-white border border-stone-300 text-stone-800 hover:bg-stone-50 cursor-pointer"
+                      >
+                        <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>
+                          {copiedLabel === 'seo-html' ? 'HTML Tersalin' : 'Salin HTML Blog'}
+                        </span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Step 2: Convert SEO Article -> Facebook Post */}
+              <div className="p-4 sm:p-5 bg-white border border-stone-200 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-[11px] uppercase tracking-wider font-semibold text-stone-500">
+                      Tahap 2 · Distribusi Organik Facebook
+                    </p>
+                    <h3 className="font-serif text-lg font-semibold text-stone-900">
+                      Postingan Facebook (Dari Artikel SEO)
+                    </h3>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={aiLoading !== null || (form.seoArticle || '').trim().length < 60}
+                    onClick={() => void handleAiGenerateFacebookPost()}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 sm:py-2 text-xs font-semibold text-white bg-stone-900 hover:bg-stone-800 disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>
+                      {aiLoading === 'facebook-post'
+                        ? 'Menyusun Post Facebook...'
+                        : (form.facebookPost || '').trim()
+                          ? 'Convert Ulang ke Facebook'
+                          : 'Convert Artikel SEO → Facebook'}
+                    </span>
+                  </button>
+                </div>
+
+                {(form.seoArticle || '').trim().length < 60 && (
+                  <p className="p-3 bg-[#F4F0E8] border border-stone-200 text-xs text-stone-700">
+                    Generate atau tulis Artikel SEO pada Tahap 1 di atas terlebih dahulu agar bisa dikonversi langsung menjadi Postingan Facebook.
+                  </p>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-stone-600 mb-1.5">
+                      Gaya Postingan Facebook
+                    </label>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(
+                        [
+                          { id: 'dahlan-story', label: 'Cerita Dahlan' },
+                          { id: 'data-edukasi', label: 'Fakta & Data' },
+                          { id: 'opini-diskusi', label: 'Opini Diskusi' },
+                        ] as const
+                      ).map((st) => (
+                        <button
+                          key={st.id}
+                          type="button"
+                          onClick={() => setFbPostStyle(st.id)}
+                          className={`px-2 py-2 text-xs font-medium border transition-colors cursor-pointer ${
+                            fbPostStyle === st.id
+                              ? 'bg-[#1E3A8A] text-white border-[#1E3A8A]'
+                              : 'bg-[#FBF9F5] text-stone-700 border-stone-300 hover:border-stone-500'
+                          }`}
+                        >
+                          {st.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-stone-600 mb-1.5">
+                      Link Artikel Blog / Web (Opsional)
+                    </label>
+                    <input
+                      type="url"
+                      maxLength={300}
+                      value={fbArticleUrl}
+                      onChange={(e) => setFbArticleUrl(e.target.value)}
+                      placeholder="https://websiteanda.com/artikel-..."
+                      className="w-full px-3 py-2 bg-white border border-stone-300 text-base sm:text-sm text-stone-900 focus:outline-none focus:border-[#1E3A8A]"
+                    />
+                  </div>
+                </div>
+
+                {fbResultMeta && fbResultMeta.hookOptions.length > 0 && (
+                  <div className="p-3.5 bg-[#FBF9F5] border border-stone-200 space-y-2">
+                    <p className="text-[11px] uppercase tracking-wider font-semibold text-stone-500">
+                      Alternatif Hook 2 Baris Pertama (Klik untuk Ganti Pembuka)
+                    </p>
+                    <div className="space-y-1.5">
+                      {fbResultMeta.hookOptions.map((hk, idx) => (
+                        <div
+                          key={idx}
+                          className="flex flex-wrap items-center justify-between gap-2 p-2.5 bg-white border border-stone-200 text-xs"
+                        >
+                          <p className="text-stone-800 flex-1 min-w-[200px] whitespace-pre-line">
+                            {hk}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => applyAlternativeFbHook(hk)}
+                            className="text-xs font-semibold text-[#1E3A8A] underline hover:text-stone-900 cursor-pointer whitespace-nowrap"
+                          >
+                            Pakai Hook Ini
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                    {fbResultMeta.engagementQuestion && (
+                      <p className="text-xs text-stone-600 pt-1">
+                        <strong className="text-stone-800">Pertanyaan Komentar:</strong>{' '}
+                        {fbResultMeta.engagementQuestion}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                    <label className="text-xs font-semibold uppercase tracking-wider text-stone-600">
+                      Teks Postingan Facebook (Siap Tempel)
+                    </label>
+                    <span className="text-[11px] font-mono tabular-nums text-stone-500">
+                      {countWords(form.facebookPost || '')} kata ·{' '}
+                      {(form.facebookPost || '').length}/6000
+                    </span>
+                  </div>
+                  <textarea
+                    rows={10}
+                    maxLength={6000}
+                    value={form.facebookPost || ''}
+                    onChange={(e) => setForm({ ...form, facebookPost: e.target.value })}
+                    placeholder="Hasil konversi Postingan Facebook (paragraf tipis, bebas Markdown, siap tempel ke feed/fanpage Facebook) akan muncul di sini..."
+                    className="w-full px-3.5 py-3 bg-white border border-stone-300 text-base sm:text-sm text-stone-900 leading-relaxed focus:outline-none focus:border-[#1E3A8A]"
+                  />
+
+                  {(form.facebookPost || '').trim().length > 0 && (
+                    <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleCopy(form.facebookPost || '', 'fb-post')}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-[#172D6B] cursor-pointer"
+                      >
+                        <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>
+                          {copiedLabel === 'fb-post'
+                            ? 'Postingan Facebook Tersalin ✓'
+                            : 'Salin Postingan Facebook'}
+                        </span>
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>

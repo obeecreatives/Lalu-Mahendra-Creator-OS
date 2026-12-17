@@ -10,7 +10,7 @@ import {
 
 interface BatchingBoardViewProps {
   items: ContentItem[];
-  onOpenItem: (item: ContentItem, tab?: 'research' | 'script' | 'metrics') => void;
+  onOpenItem: (item: ContentItem, tab?: 'research' | 'script' | 'article' | 'metrics') => void;
   onChangeStage: (itemId: string, nextStage: ContentStage) => Promise<void>;
   onCreateNew: () => void;
   onOpenTeleprompter?: (item: ContentItem) => void;
@@ -69,6 +69,17 @@ export function BatchingBoardView({
             <span>Teleprompter</span>
           </button>
         )}
+
+      <button
+        type="button"
+        onClick={() => onOpenItem(item, 'article')}
+        className="w-full px-2.5 py-1.5 text-[11px] font-medium bg-[#F4F0E8] border border-stone-200 text-stone-800 hover:border-[#1E3A8A] hover:text-[#1E3A8A] transition-colors cursor-pointer text-left flex items-center justify-between"
+      >
+        <span>Artikel SEO &amp; FB</span>
+        <span className="font-mono text-[10px] text-[#1E3A8A]">
+          {item.facebookPost ? 'SEO+FB ✓' : item.seoArticle ? 'SEO ✓' : 'Convert →'}
+        </span>
+      </button>
 
       <div className="flex items-center justify-between gap-2 pt-2 border-t border-stone-100">
         <select

@@ -345,6 +345,8 @@ function sanitizeContentPayload(
     tiktokPublishStatus: input.tiktokPublishStatus,
     sourcePortfolioRef: clampStr(input.sourcePortfolioRef, 120),
     visualPrompt: clampStr(input.visualPrompt || '', 3000),
+    seoArticle: clampStr(input.seoArticle || '', 20000),
+    facebookPost: clampStr(input.facebookPost || '', 6000),
     views: clampNum(input.views),
     reach: clampNum(input.reach),
     nonFollowerPct: clampNum(input.nonFollowerPct, 0, 100),
@@ -738,6 +740,8 @@ export function subscribeContentItems(
             id: d.id,
             ...data,
             visualPrompt: typeof data.visualPrompt === 'string' ? data.visualPrompt : '',
+            seoArticle: typeof data.seoArticle === 'string' ? data.seoArticle : '',
+            facebookPost: typeof data.facebookPost === 'string' ? data.facebookPost : '',
           };
         })
         .filter((item) => item.ownerId === workspaceOwnerId);
