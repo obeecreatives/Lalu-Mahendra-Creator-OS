@@ -22,6 +22,7 @@ import {
   type SlideTheme,
 } from '../utils/carouselSlideRenderer';
 import type { ContentItem, TargetAccount } from '../types/creator';
+import { ContentSourcePicker } from './ContentSourcePicker';
 
 interface DailyStoryModalProps {
   isOpen: boolean;
@@ -375,22 +376,16 @@ export function DailyStoryModal({
                     placeholder="Kosongkan untuk ide otomatis, atau tulis momen hari ini (misal: proses foto kopi pagi)..."
                     className="w-full px-3.5 py-2.5 bg-white border border-stone-300 text-sm text-stone-900 focus:outline-none focus:border-[#1E3A8A]"
                   />
+                ) : sourceCandidates.length === 0 ? (
+                  <p className="px-3 py-2.5 bg-white border border-stone-300 text-xs text-stone-500">
+                    Belum ada draft konten
+                  </p>
                 ) : (
-                  <select
+                  <ContentSourcePicker
+                    items={sourceCandidates}
                     value={selectedSourceId}
-                    onChange={(e) => setSelectedSourceId(e.target.value)}
-                    className="w-full px-3 py-2.5 bg-white border border-stone-300 text-sm text-stone-900 focus:outline-none focus:border-[#1E3A8A]"
-                  >
-                    {sourceCandidates.length === 0 ? (
-                      <option value="">Belum ada draft konten</option>
-                    ) : (
-                      sourceCandidates.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          [{c.format}] {c.title}
-                        </option>
-                      ))
-                    )}
-                  </select>
+                    onChange={setSelectedSourceId}
+                  />
                 )}
               </div>
             </div>

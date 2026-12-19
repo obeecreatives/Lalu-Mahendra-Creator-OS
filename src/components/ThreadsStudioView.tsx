@@ -26,6 +26,7 @@ import {
   type PillarId,
   type TargetAccount,
 } from '../types/creator';
+import { ContentSourcePicker } from './ContentSourcePicker';
 
 const ACCOUNT_OPTIONS: Array<{ id: TargetAccount; label: string }> = [
   { id: '@lalumahendra', label: '@lalumahendra' },
@@ -781,20 +782,14 @@ export function ThreadsStudioView({
                   </p>
                 ) : (
                   <>
-                    <select
+                    <ContentSourcePicker
                       id="threads-source-select"
+                      items={sourceCandidates}
                       value={selectedSourceId}
-                      onChange={(e) => setSelectedSourceId(e.target.value)}
-                      className="w-full px-3 py-2.5 bg-[#FBF9F5] border border-stone-300 text-xs sm:text-sm text-stone-900 focus:outline-none focus:border-[#1E3A8A]"
-                    >
-                      {sourceCandidates.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          [{c.format}] {c.title} ({c.targetAccount})
-                        </option>
-                      ))}
-                    </select>
+                      onChange={setSelectedSourceId}
+                    />
                     {selectedSourceObj && (
-                      <p className="text-[11px] text-stone-500">
+                      <p className="text-[11px] text-stone-500 pt-0.5">
                         Sumber: {PILLAR_META[selectedSourceObj.pillar].shortLabel} ·{' '}
                         {selectedSourceObj.format} ·{' '}
                         {selectedSourceObj.hook3s || selectedSourceObj.researchInsight
