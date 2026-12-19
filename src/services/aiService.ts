@@ -100,9 +100,9 @@ async function postAi<T>(body: Record<string, unknown>, timeoutMs = 16000): Prom
       });
       window.clearTimeout(timer);
 
-      let data: (T & { error?: string }) | null = null;
+      let data: (T & { error?: string; code?: string }) | null = null;
       try {
-        data = (await res.json()) as T & { error?: string };
+        data = (await res.json()) as T & { error?: string; code?: string };
       } catch {
         if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt < maxAttempts - 1) {
           await new Promise((r) => setTimeout(r, retryDelayMs));
@@ -120,7 +120,11 @@ async function postAi<T>(body: Record<string, unknown>, timeoutMs = 16000): Prom
           await new Promise((r) => setTimeout(r, res.status === 429 ? 1800 : retryDelayMs));
           continue;
         }
-        throw new Error(cleanClientAiError(data?.error, res.status));
+        const apiErr = new Error(cleanClientAiError(data?.error, res.status)) as Error & {
+          code?: string;
+        };
+        if (data?.code) apiErr.code = data.code;
+        throw apiErr;
       }
 
       return data as T;
@@ -463,6 +467,188 @@ export async function requestFacebookPost(params: {
       ...params,
     },
     24000
+  );
+}
+
+export type NewsFormatId =
+  | 'carousel'
+  | 'reels_script'
+  | 'feed_caption'
+  | 'wa_broadcast'
+  | 'web_article';
+
+export type NewsPerspectiveId = 'community' | 'official' | 'education';
+
+export interface NewsGeneratedContent {
+  format: NewsFormatId;
+  channel: string;
+  contentType: string;
+  title: string;
+  body: string;
+  hashtags: string[];
+  visualCue: string;
+  mediaType: string;
+}
+
+export interface NewsToContentResult {
+  extractionMode: 'manual-fallback' | 'url-context' | 'direct-fetch' | 'google-search';
+  extractionLabel: string;
+  sourceTitle: string;
+  sourceMediaName: string;
+  sourceUrl: string;
+  factualSummary: string;
+  keyFacts: string[];
+  knowledgeDocDraft: string;
+  sources: BenchmarkSource[];
+  generatedContents: NewsGeneratedContent[];
+}
+
+export async function requestNewsToContent(params: {
+  targetAccount: string;
+  url: string;
+  fallbackText?: string;
+  formats: NewsFormatId[];
+  perspective: NewsPerspectiveId;
+  includeAttribution: boolean;
+  customAngle?: string;
+}): Promise<NewsToContentResult> {
+  return postAi<NewsToContentResult>(
+    {
+      action: 'news-to-content',
+      ...params,
+    },
+    38000
+  );
+}
+
+export type ThreadsPerspectiveId = 'auto' | 'personal' | 'practitioner';
+export type ThreadsStoryStyleId =
+  | 'micro-story'
+  | 'case-study'
+  | 'contrarian'
+  | 'discussion';
+
+export interface ThreadsStoryResult {
+  title: string;
+  posts: string[];
+  topicTag: string;
+  storyNotes: string;
+}
+
+export async function requestThreadsStory(params: {
+  targetAccount: string;
+  sourceMode: 'premise' | 'item';
+  premiseText?: string;
+  sourceItemTitle?: string;
+  sourceItemContent?: string;
+  perspective: ThreadsPerspectiveId;
+  storyStyle: ThreadsStoryStyleId;
+  postCount: number;
+}): Promise<ThreadsStoryResult> {
+  return postAi<ThreadsStoryResult>(
+    {
+      action: 'threads-story',
+      ...params,
+    },
+    26000
+  );
+}
+
+export type YoutubeSplitMode = 'single-topic' | 'three-ideas';
+export type YoutubePerspectiveId = 'practitioner' | 'tutorial' | 'key-insights';
+
+export interface YoutubeGeneratedContent extends NewsGeneratedContent {
+  ideaGroupLabel: string;
+}
+
+export interface YoutubeToContentResult {
+  extractionMode:
+    | 'manual-transcript'
+    | 'youtube-caption'
+    | 'multimodal-video'
+    | 'youtube-metadata'
+    | 'google-search';
+  extractionLabel: string;
+  videoId: string;
+  thumbnailUrl: string;
+  sourceTitle: string;
+  sourceChannelName: string;
+  sourceUrl: string;
+  timeRangeLabel: string;
+  videoSummary: string;
+  keyTakeaways: string[];
+  knowledgeDocDraft: string;
+  sources: BenchmarkSource[];
+  generatedContents: YoutubeGeneratedContent[];
+}
+
+export async function requestYoutubeToContent(params: {
+  targetAccount: string;
+  url: string;
+  startTime?: string;
+  endTime?: string;
+  fallbackTranscript?: string;
+  splitMode: YoutubeSplitMode;
+  formats: NewsFormatId[];
+  perspective: YoutubePerspectiveId;
+  includeAttribution: boolean;
+  customAngle?: string;
+}): Promise<YoutubeToContentResult> {
+  return postAi<YoutubeToContentResult>(
+    {
+      action: 'youtube-to-content',
+      ...params,
+    },
+    48000
+  );
+}
+
+export type DailyStoryThemeId =
+  | 'behind-the-scenes'
+  | 'edu-tip'
+  | 'opinion-poll'
+  | 'social-proof'
+  | 'promo-soft';
+
+export type DailyStoryStickerType =
+  | 'poll'
+  | 'question'
+  | 'quiz'
+  | 'slider'
+  | 'link'
+  | 'none';
+
+export interface DailyStoryFrame {
+  frameNumber: number;
+  roleLabel: string;
+  headline: string;
+  body: string;
+  visualBrief: string;
+  stickerType: DailyStoryStickerType;
+  stickerLabel: string;
+  stickerOptions: string[];
+}
+
+export interface DailyStoryResult {
+  seriesTitle: string;
+  storyArcNote: string;
+  frames: DailyStoryFrame[];
+}
+
+export async function requestDailyStory(params: {
+  targetAccount: string;
+  storyTheme: DailyStoryThemeId;
+  customTopic?: string;
+  sourceItemTitle?: string;
+  sourceItemContent?: string;
+  includeStickerCta: boolean;
+}): Promise<DailyStoryResult> {
+  return postAi<DailyStoryResult>(
+    {
+      action: 'daily-story',
+      ...params,
+    },
+    26000
   );
 }
 

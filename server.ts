@@ -32,7 +32,10 @@ async function startServer() {
     } catch (err) {
       const formatted = formatReadableAiError(err);
       console.error('AI API Error:', err);
-      res.status(formatted.statusCode).json({ error: formatted.message });
+      res.status(formatted.statusCode).json({
+        error: formatted.message,
+        ...(formatted.code ? { code: formatted.code } : {}),
+      });
     }
   });
 

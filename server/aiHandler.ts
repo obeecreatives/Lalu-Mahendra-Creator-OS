@@ -180,6 +180,87 @@ export interface AiFacebookPostInput {
   articleUrl?: string;
 }
 
+export type NewsFormatId =
+  | 'carousel'
+  | 'reels_script'
+  | 'feed_caption'
+  | 'wa_broadcast'
+  | 'web_article';
+
+export type NewsPerspectiveId = 'community' | 'official' | 'education';
+
+export interface AiNewsToContentInput {
+  action: 'news-to-content';
+  targetAccount?: string;
+  url: string;
+  fallbackText?: string;
+  formats: NewsFormatId[];
+  perspective: NewsPerspectiveId;
+  includeAttribution?: boolean;
+  customAngle?: string;
+}
+
+export type ThreadsPerspectiveId = 'auto' | 'personal' | 'practitioner';
+export type ThreadsStoryStyleId =
+  | 'micro-story'
+  | 'case-study'
+  | 'contrarian'
+  | 'discussion';
+
+export interface AiThreadsStoryInput {
+  action: 'threads-story';
+  targetAccount?: string;
+  sourceMode: 'premise' | 'item';
+  premiseText?: string;
+  sourceItemTitle?: string;
+  sourceItemContent?: string;
+  perspective?: ThreadsPerspectiveId;
+  storyStyle?: ThreadsStoryStyleId;
+  postCount?: number;
+}
+
+export type YoutubeSplitMode = 'single-topic' | 'three-ideas';
+export type YoutubePerspectiveId = 'practitioner' | 'tutorial' | 'key-insights';
+
+export interface AiYoutubeToContentInput {
+  action: 'youtube-to-content';
+  targetAccount?: string;
+  url: string;
+  startTime?: string;
+  endTime?: string;
+  fallbackTranscript?: string;
+  splitMode?: YoutubeSplitMode;
+  formats: NewsFormatId[];
+  perspective?: YoutubePerspectiveId;
+  includeAttribution?: boolean;
+  customAngle?: string;
+}
+
+export type DailyStoryThemeId =
+  | 'behind-the-scenes'
+  | 'edu-tip'
+  | 'opinion-poll'
+  | 'social-proof'
+  | 'promo-soft';
+
+export type DailyStoryStickerType =
+  | 'poll'
+  | 'question'
+  | 'quiz'
+  | 'slider'
+  | 'link'
+  | 'none';
+
+export interface AiDailyStoryInput {
+  action: 'daily-story';
+  targetAccount?: string;
+  storyTheme?: DailyStoryThemeId;
+  customTopic?: string;
+  sourceItemTitle?: string;
+  sourceItemContent?: string;
+  includeStickerCta?: boolean;
+}
+
 export type AiRequestPayload =
   | AiReframeInput
   | AiScriptInput
@@ -192,14 +273,20 @@ export type AiRequestPayload =
   | AiAnalyzeFootageInput
   | AiSlideSubtitlesInput
   | AiSeoArticleInput
-  | AiFacebookPostInput;
+  | AiFacebookPostInput
+  | AiNewsToContentInput
+  | AiThreadsStoryInput
+  | AiYoutubeToContentInput
+  | AiDailyStoryInput;
 
 export class AiHttpError extends Error {
   statusCode: number;
-  constructor(statusCode: number, message: string) {
+  code?: string;
+  constructor(statusCode: number, message: string, code?: string) {
     super(message);
     this.name = 'AiHttpError';
     this.statusCode = statusCode;
+    this.code = code;
   }
 }
 
@@ -402,9 +489,13 @@ function isTransientError(code: number, message: string): boolean {
   );
 }
 
-export function formatReadableAiError(err: unknown): { statusCode: number; message: string } {
+export function formatReadableAiError(err: unknown): {
+  statusCode: number;
+  message: string;
+  code?: string;
+} {
   if (err instanceof AiHttpError) {
-    return { statusCode: err.statusCode, message: err.message };
+    return { statusCode: err.statusCode, message: err.message, code: err.code };
   }
 
   const parsed = parseUpstreamError(err);
@@ -3131,7 +3222,1539 @@ ATURAN KETAT FORMAT FACEBOOK:
     }
 
     const formatted = formatReadableAiError(lastFbErr);
-    throw new AiHttpError(formatted.statusCode, formatted.message);
+    throw new AiHttpError(formatted.statusCode, formatted.message, formatted.code);
+  }
+
+  if (payload.action === 'news-to-content') {
+    const rawUrl = (payload.url || '').trim();
+    const fallbackText = (payload.fallbackText || '').trim().slice(0, 12000);
+    const hasManualFallback = fallbackText.length >= 150;
+
+    if (!rawUrl && !hasManualFallback) {
+      throw new AiHttpError(
+        400,
+        'Masukkan link URL berita yang valid atau tempel teks berita pada kolom Teks Berita Cadangan.',
+        'NEED_FALLBACK_TEXT'
+      );
+    }
+
+    let validatedUrl: URL | null = null;
+    if (rawUrl) {
+      validatedUrl = await validatePublicHttpUrl(rawUrl);
+    }
+
+    const allowedFormats: NewsFormatId[] = [
+      'carousel',
+      'reels_script',
+      'feed_caption',
+      'wa_broadcast',
+      'web_article',
+    ];
+    const requestedFormats = Array.isArray(payload.formats)
+      ? Array.from(
+          new Set(payload.formats.filter((f): f is NewsFormatId => allowedFormats.includes(f)))
+        )
+      : [];
+    const formats: NewsFormatId[] =
+      requestedFormats.length > 0 ? requestedFormats : ['carousel', 'reels_script', 'feed_caption'];
+
+    const perspectiveMap: Record<NewsPerspectiveId, string> = {
+      community:
+        'Cerita Komunitas: hangat, humanis, menonjolkan dampak nyata bagi orang-orang, UMKM, atau kreator di lapangan.',
+      official:
+        'Resmi Organisasi / Humas: rapi, kredibel, formal-hangat, terstruktur, bebas klaim berlebihan.',
+      education:
+        'Edukasi & Praktik Baik: mengambil pelajaran strategis, pola kerja, dan inspirasi yang bisa langsung ditiru audiens.',
+    };
+    const perspective: NewsPerspectiveId =
+      payload.perspective && payload.perspective in perspectiveMap
+        ? payload.perspective
+        : 'education';
+
+    const includeAttribution = payload.includeAttribution !== false;
+    const customAngle = (payload.customAngle || '').trim().slice(0, 320);
+    const targetAccount = (payload.targetAccount || '@lalumahendra').trim();
+
+    const accountToneMap: Record<string, string> = {
+      '@lalumahendra':
+        'Lalu Mahendra (@lalumahendra): Founder & Creative Director, gaya tajam namun membumi, kalimat pendek lugas, perspektif praktisi bisnis & kepemimpinan kreatif.',
+      '@obeecreatives':
+        'obeecreatives (@obeecreatives): Studio/agensi kreatif profesional, bahasa rapi, strategis, berbasis sistem kerja dan hasil nyata. Tulis "obeecreatives" selalu huruf kecil menyatu.',
+      '@obeephotography':
+        'obeephotography (@obeephotography): Spesialis fotografi produk & komersial, fokus pada visual, pencahayaan, persepsi pembeli, dan detail teknis membumi.',
+      'Collab @lalumahendra x @obeephotography':
+        'Kolaborasi Lalu Mahendra × @obeephotography: perpaduan sudut pandang Creative Director dan pembuktian craft fotografi komersial.',
+      'Collab @lalumahendra x @obeecreatives':
+        'Kolaborasi Lalu Mahendra × obeecreatives: perpaduan sudut pandang kepemimpinan praktisi dan sistem produksi agensi kreatif.',
+    };
+    const brandContext = accountToneMap[targetAccount] || accountToneMap['@lalumahendra'];
+
+    const formatGuide: Record<NewsFormatId, string> = {
+      carousel:
+        'format="carousel", channel="Instagram Carousel", contentType="Carousel 5-7 Slide", mediaType="4:5". Tulis dalam 1 baris terstruktur dipisahkan tanda " | " dengan format "Slide 1: Judul — Subteks singkat | Slide 2: ...".',
+      reels_script:
+        'format="reels_script", channel="Reels / TikTok", contentType="Script Video 30-45 Detik", mediaType="9:16". Bagi jelas menjadi [HOOK 0-3 DTK], [ISI 3-35 DTK], dan [CTA 15 DTK] agar siap dibaca langsung di Teleprompter tanpa basa-basi pembuka.',
+      feed_caption:
+        'format="feed_caption", channel="Instagram / Facebook Feed", contentType="Caption Edukasi Feed", mediaType="Feed". Paragraf pendek 1-2 kalimat nyaman di HP, hangat, dan tutup dengan pertanyaan ringan.',
+      wa_broadcast:
+        'format="wa_broadcast", channel="Grup WhatsApp", contentType="Broadcast Ringkas", mediaType="Teks". Ringkas, sopan, informatif, mudah diteruskan di grup komunitas/klien.',
+      web_article:
+        'format="web_article", channel="Blog / Portal Web", contentType="Ringkasan Artikel Web", mediaType="Artikel". Format Markdown sederhana dengan judul, subjudul, paragraf pendek 1-2 kalimat.',
+    };
+
+    const selectedFormatInstructions = formats.map((f) => `- ${formatGuide[f]}`).join('\n');
+
+    const buildNewsPrompt = (modeNote: string, sourceBody: string) => `Anda mengolah BERITA ASLI menjadi paket konten siap produksi untuk akun berikut:
+PROFIL / BRAND AKTIF:
+${brandContext}
+
+HINDARI KATA KLISE: "Di era digital yang serba cepat", "Sebagaimana kita ketahui", "Halo teman-teman", "Yuk simak!", jargon akademik kaku.
+Selalu tulis "obeecreatives" huruf kecil menyatu jika menyebut agensi.
+
+SUDUT PANDANG:
+${perspectiveMap[perspective]}
+${customAngle ? `ANGLE KHUSUS DARI KREATOR: ${customAngle}` : ''}
+${
+  includeAttribution
+    ? 'ATRIBUSI SUMBER: WAJIB cantumkan nama media sumber secara wajar pada ringkasan dan/atau akhir konten.'
+    : 'ATRIBUSI SUMBER: Tidak wajib mencantumkan nama media di dalam body konten, namun tetap wajib tulis di metadata sourceMediaName.'
+}
+
+METODE EKSTRAKSI: ${modeNote}
+URL SUMBER: ${validatedUrl ? validatedUrl.toString() : '(Teks berita ditempel manual)'}
+
+DATA / ISI BERITA (SUMBER TUNGGAL FAKTA):
+"""
+${sourceBody}
+"""
+
+ATURAN ANTI-HALUSINASI (MUTLAK):
+1. DILARANG mengarang angka, tanggal, lokasi, kutipan, atau nama narasumber yang TIDAK tertulis pada isi berita / hasil grounding aktual.
+2. Jika halaman tidak bisa diakses atau hanya berupa navigasi kosong tanpa isi berita nyata, kembalikan JSON dengan "extractionFailed": true dan "failureReason": "penjelasan singkat".
+3. Jika fakta berita valid, buat tepat 1 objek di "generatedContents" untuk MASING-MASING format berikut (${formats.length} item):
+${selectedFormatInstructions}
+
+Kembalikan HANYA JSON murni (tanpa markdown fence \`\`\`json) dengan struktur persis:
+{
+  "extractionFailed": false,
+  "failureReason": "",
+  "sourceTitle": "judul berita asli",
+  "sourceMediaName": "nama media / situs berita",
+  "factualSummary": "ringkasan fakta netral 2-3 kalimat berdasarkan berita asli",
+  "keyFacts": ["fakta penting 1", "fakta penting 2", "fakta penting 3"],
+  "knowledgeDocDraft": "catatan referensi rapi 1 paragraf + sumber untuk arsip Research & Ide",
+  "generatedContents": [
+    {
+      "format": "carousel | reels_script | feed_caption | wa_broadcast | web_article",
+      "channel": "nama kanal",
+      "contentType": "jenis konten",
+      "title": "judul konten tajam maks 140 karakter",
+      "body": "isi konten lengkap siap pakai",
+      "hashtags": ["#tagar1", "#tagar2", "#tagar3"],
+      "visualCue": "arahan visual singkat 1 kalimat",
+      "mediaType": "4:5 | 9:16 | Feed | Teks | Artikel"
+    }
+  ]
+}`;
+
+    const normalizeNewsResult = (
+      raw: Record<string, unknown>,
+      extractionMode: 'manual-fallback' | 'url-context' | 'direct-fetch' | 'google-search',
+      sources: Array<{ title: string; url: string }>
+    ) => {
+      if (raw.extractionFailed === true) {
+        return { failed: true as const, reason: String(raw.failureReason || '').trim() };
+      }
+
+      const rawContents = Array.isArray(raw.generatedContents) ? raw.generatedContents : [];
+      const generatedContents = rawContents
+        .map((c) => {
+          const obj = (c && typeof c === 'object' ? c : {}) as Record<string, unknown>;
+          const fmtRaw = String(obj.format || 'feed_caption') as NewsFormatId;
+          const format: NewsFormatId = allowedFormats.includes(fmtRaw) ? fmtRaw : 'feed_caption';
+          const rawTags = Array.isArray(obj.hashtags) ? obj.hashtags : [];
+          const hashtags = rawTags
+            .map((t) => String(t || '').trim())
+            .filter(Boolean)
+            .map((t) => (t.startsWith('#') ? t : `#${t}`))
+            .slice(0, 5);
+          return {
+            format,
+            channel: String(obj.channel || 'Instagram').trim().slice(0, 60),
+            contentType: String(obj.contentType || 'Draft Konten').trim().slice(0, 60),
+            title: sanitizeAgencySpelling(String(obj.title || raw.sourceTitle || 'Draft Berita').trim()).slice(0, 160),
+            body: sanitizeAgencySpelling(String(obj.body || '').trim()).slice(0, 6000),
+            hashtags,
+            visualCue: sanitizeAgencySpelling(String(obj.visualCue || '').trim()).slice(0, 240),
+            mediaType: String(obj.mediaType || 'Feed').trim().slice(0, 30),
+          };
+        })
+        .filter((c) => c.body.length >= 25);
+
+      const factualSummary = sanitizeAgencySpelling(String(raw.factualSummary || '').trim()).slice(
+        0,
+        900
+      );
+      if (generatedContents.length === 0 || factualSummary.length < 20) {
+        return {
+          failed: true as const,
+          reason: 'Isi berita tidak terbaca cukup lengkap untuk menyusun konten tanpa mengarang fakta.',
+        };
+      }
+
+      const extractionLabels: Record<typeof extractionMode, string> = {
+        'manual-fallback': 'Dari teks berita cadangan',
+        'url-context': 'Dibaca langsung dari URL berita',
+        'direct-fetch': 'Diekstrak langsung dari halaman berita',
+        'google-search': 'Ditemukan lewat pencarian Google terarah',
+      };
+
+      const keyFacts = Array.isArray(raw.keyFacts)
+        ? raw.keyFacts
+            .map((k) => sanitizeAgencySpelling(String(k || '').trim()))
+            .filter(Boolean)
+            .slice(0, 6)
+        : [];
+
+      const safeSourceUrl = validatedUrl ? validatedUrl.toString() : rawUrl;
+      const mergedSources =
+        sources.length > 0
+          ? sources
+          : safeSourceUrl
+            ? [{ title: String(raw.sourceMediaName || safeSourceUrl).slice(0, 100), url: safeSourceUrl }]
+            : [];
+
+      return {
+        failed: false as const,
+        data: {
+          extractionMode,
+          extractionLabel: extractionLabels[extractionMode],
+          sourceTitle: sanitizeAgencySpelling(
+            String(raw.sourceTitle || 'Artikel Berita').trim()
+          ).slice(0, 180),
+          sourceMediaName: String(
+            raw.sourceMediaName || (validatedUrl ? validatedUrl.hostname : 'Sumber Berita')
+          )
+            .trim()
+            .slice(0, 100),
+          sourceUrl: safeSourceUrl,
+          factualSummary,
+          keyFacts,
+          knowledgeDocDraft: sanitizeAgencySpelling(
+            String(raw.knowledgeDocDraft || factualSummary).trim()
+          ).slice(0, 950),
+          sources: mergedSources,
+          generatedContents,
+        },
+      };
+    };
+
+    const startedAt = Date.now();
+    const totalBudgetMs = 28_000;
+    const geminiKeys = getConfiguredGeminiKeys();
+
+    // Prioritize pasted manual fallback text when sufficiently detailed
+    if (hasManualFallback) {
+      const prompt = buildNewsPrompt('Teks Berita Cadangan (Ditempel Pengguna)', fallbackText);
+      let lastErr: unknown = null;
+      for (const key of geminiKeys) {
+        const ai = createAiClient(key);
+        for (const cfg of [
+          { model: 'gemini-4-hydrogen', thinkingLevel: 'low' as const },
+          { model: 'gemini-3.5-flash-lite', thinkingLevel: 'minimal' as const },
+        ]) {
+          const rem = totalBudgetMs - (Date.now() - startedAt);
+          if (rem < 2500) break;
+          try {
+            const interaction = await withTimeout(
+              ai.interactions.create({
+                model: cfg.model,
+                input: prompt,
+                system_instruction: CREATOR_PERSONA,
+                generation_config: { thinking_level: cfg.thinkingLevel },
+                response_format: { type: 'text', mime_type: 'application/json' },
+                store: false,
+              }),
+              Math.min(13_000, rem)
+            );
+            const parsed = extractJsonObject(extractInteractionOutputText(interaction));
+            const normalized = normalizeNewsResult(parsed, 'manual-fallback', []);
+            if (!normalized.failed) return normalized.data;
+          } catch (err) {
+            lastErr = err;
+          }
+        }
+      }
+      const backupProvider = getBackupProvider();
+      if (backupProvider) {
+        const rem = Math.max(2000, totalBudgetMs - (Date.now() - startedAt));
+        const parsed = await callBackupJsonProvider(
+          backupProvider,
+          prompt,
+          '{"extractionFailed":false,"sourceTitle":"","sourceMediaName":"","factualSummary":"","keyFacts":[""],"knowledgeDocDraft":"","generatedContents":[{"format":"carousel","channel":"","contentType":"","title":"","body":"","hashtags":[""],"visualCue":"","mediaType":""}]}',
+          rem
+        );
+        const normalized = normalizeNewsResult(parsed, 'manual-fallback', []);
+        if (!normalized.failed) return normalized.data;
+      }
+      if (lastErr) {
+        const formatted = formatReadableAiError(lastErr);
+        throw new AiHttpError(formatted.statusCode, formatted.message, formatted.code);
+      }
+      throw new AiHttpError(
+        422,
+        'Teks berita cadangan belum cukup informatif untuk diolah. Mohon tempel paragraf isi berita lebih lengkap.',
+        'NEED_FALLBACK_TEXT'
+      );
+    }
+
+    // Layer 1: Direct URL extraction via Gemini url_context
+    if (validatedUrl) {
+      const urlPrompt = buildNewsPrompt(
+        'Lapis 1 - Pembacaan Langsung Halaman URL (url_context)',
+        `Baca langsung isi berita lengkap dari tautan berikut: ${validatedUrl.toString()}`
+      );
+      for (const key of geminiKeys) {
+        const ai = createAiClient(key);
+        const rem = totalBudgetMs - (Date.now() - startedAt);
+        if (rem < 5000) break;
+        try {
+          const interaction = await withTimeout(
+            ai.interactions.create({
+              model: 'gemini-4-hydrogen',
+              input: urlPrompt,
+              system_instruction: CREATOR_PERSONA,
+              tools: [{ type: 'url_context' }],
+              generation_config: { thinking_level: 'low' },
+              store: false,
+            }),
+            Math.min(12_000, rem)
+          );
+          const parsed = extractJsonObject(extractInteractionOutputText(interaction));
+          const sources = extractInteractionCitationSources(
+            interaction.steps as Parameters<typeof extractInteractionCitationSources>[0]
+          );
+          const normalized = normalizeNewsResult(parsed, 'url-context', sources);
+          if (!normalized.failed) return normalized.data;
+        } catch {
+          // Proceed to direct HTTP fetch / Google Search Layer 2
+        }
+      }
+
+      // Layer 1b: SSRF-safe direct HTML fetch + Gemini parsing (great for Indonesian media portals)
+      const fetchedPage = await fetchPublicPageText(validatedUrl).catch(() => null);
+      if (fetchedPage && fetchedPage.text.length >= 260) {
+        const fetchPrompt = buildNewsPrompt(
+          'Lapis 1 - Ekstraksi Halaman Berita Langsung',
+          `Judul Halaman: ${fetchedPage.pageTitle}\n\n${fetchedPage.text}`
+        );
+        for (const key of geminiKeys) {
+          const ai = createAiClient(key);
+          const rem = totalBudgetMs - (Date.now() - startedAt);
+          if (rem < 3000) break;
+          try {
+            const interaction = await withTimeout(
+              ai.interactions.create({
+                model: 'gemini-4-hydrogen',
+                input: fetchPrompt,
+                system_instruction: CREATOR_PERSONA,
+                generation_config: { thinking_level: 'low' },
+                response_format: { type: 'text', mime_type: 'application/json' },
+                store: false,
+              }),
+              Math.min(11_000, rem)
+            );
+            const parsed = extractJsonObject(extractInteractionOutputText(interaction));
+            const normalized = normalizeNewsResult(parsed, 'direct-fetch', [
+              {
+                title: fetchedPage.pageTitle || validatedUrl.hostname,
+                url: validatedUrl.toString(),
+              },
+            ]);
+            if (!normalized.failed) return normalized.data;
+          } catch {
+            // Proceed to Layer 2
+          }
+        }
+      }
+
+      // Layer 2: Targeted Google Search grounding
+      const slugKeywords = validatedUrl.pathname
+        .replace(/[-_/]+/g, ' ')
+        .replace(/\.[a-z0-9]+$/i, '')
+        .trim();
+      const searchPrompt = buildNewsPrompt(
+        'Lapis 2 - Pencarian Terarah Google Search',
+        `Gunakan Google Search untuk memverifikasi isi berita dari URL "${validatedUrl.toString()}" dengan kata kunci "${validatedUrl.hostname} ${slugKeywords}". Jika berita asli TIDAK ditemukan di hasil pencarian, wajib kembalikan "extractionFailed": true.`
+      );
+      for (const key of geminiKeys) {
+        const ai = createAiClient(key);
+        const rem = totalBudgetMs - (Date.now() - startedAt);
+        if (rem < 4000) break;
+        try {
+          const interaction = await withTimeout(
+            ai.interactions.create({
+              model: 'gemini-4-hydrogen',
+              input: searchPrompt,
+              system_instruction: CREATOR_PERSONA,
+              tools: [{ type: 'google_search' }],
+              generation_config: { thinking_level: 'low' },
+              store: false,
+            }),
+            Math.min(11_000, rem)
+          );
+          const parsed = extractJsonObject(extractInteractionOutputText(interaction));
+          const sources = extractInteractionCitationSources(
+            interaction.steps as Parameters<typeof extractInteractionCitationSources>[0]
+          );
+          const normalized = normalizeNewsResult(parsed, 'google-search', sources);
+          if (!normalized.failed) return normalized.data;
+        } catch {
+          // Proceed to Layer 3 manual fallback request
+        }
+      }
+    }
+
+    // Layer 3: Refuse to hallucinate news facts; prompt user to paste fallback text
+    throw new AiHttpError(
+      422,
+      'Situs berita ini membatasi akses baca otomatis atau berpaywall. Demi menjaga akurasi tanpa mengarang fakta, silakan tempel isi beritanya pada kolom "Teks Berita Cadangan" di bawah.',
+      'NEED_FALLBACK_TEXT'
+    );
+  }
+
+  if (payload.action === 'threads-story') {
+    const sourceMode = payload.sourceMode === 'item' ? 'item' : 'premise';
+    const premiseText = (payload.premiseText || '').trim();
+    const sourceItemTitle = (payload.sourceItemTitle || '').trim();
+    const sourceItemContent = (payload.sourceItemContent || '').trim();
+
+    if (sourceMode === 'premise' && premiseText.length < 8) {
+      throw new AiHttpError(
+        400,
+        'Tulis premis atau ide cerita singkat minimal 8 karakter sebelum meracik utas Threads.'
+      );
+    }
+    if (sourceMode === 'item' && !sourceItemTitle && !sourceItemContent) {
+      throw new AiHttpError(
+        400,
+        'Pilih draft konten sumber terlebih dahulu untuk dikonversi menjadi utas Threads.'
+      );
+    }
+
+    const postCount = Math.max(3, Math.min(7, Math.round(Number(payload.postCount) || 5)));
+    const targetAccount = (payload.targetAccount || '@lalumahendra').trim();
+
+    const perspectiveMap: Record<ThreadsPerspectiveId, string> = {
+      auto: `Otomatis sesuai karakter ${targetAccount}: hangat, jernih, membumi, tanpa menggurui.`,
+      personal: 'Sudut pandang Personal ("Aku / Saya"): terasa seperti catatan jujur sehari-hari seorang praktisi.',
+      practitioner:
+        'Sudut pandang Praktisi / Studi Kasus: bicara dari pengamatan nyata di lapangan, proses kerja, dan dampak bisnis.',
+    };
+    const perspective: ThreadsPerspectiveId =
+      payload.perspective && payload.perspective in perspectiveMap ? payload.perspective : 'auto';
+
+    const storyStyleMap: Record<ThreadsStoryStyleId, string> = {
+      'micro-story':
+        'Micro-Story Bersambung: buka dengan open loop ringan yang bikin penasaran → alur kejadian pendek & dialog singkat → titik balik → penutup reflektif + pertanyaan pemantik reply.',
+      'case-study':
+        'Bedah Kasus Lapangan: buka dengan masalah nyata → apa yang biasanya keliru → perubahan sederhana yang dilakukan → hasil/pelajaran → tanya pengalaman pembaca.',
+      contrarian:
+        'Opini Jujur / Kontrarian: buka dengan observasi tajam namun tenang → bongkar logika nyata secara bersambung → ajak diskusi sopan di akhir tanpa memancing debat kasar.',
+      discussion:
+        'Pemantik Diskusi & Reply: angkat dilema sehari-hari yang dekat dengan audiens, bangun konteks singkat bersambung, dan tutup dengan pertanyaan yang mudah dijawab pembaca di reply.',
+    };
+    const storyStyle: ThreadsStoryStyleId =
+      payload.storyStyle && payload.storyStyle in storyStyleMap
+        ? payload.storyStyle
+        : 'micro-story';
+
+    const sourceBlock =
+      sourceMode === 'item'
+        ? `SUMBER DARI DRAFT KONTEN YANG ADA:
+Judul: ${sourceItemTitle}
+Isi / Materi:
+${sourceItemContent.slice(0, 6000)}`
+        : `PREMIS CERITA BARU:
+${premiseText.slice(0, 2000)}`;
+
+    const threadsPrompt = `Buat UTAS THREADS (Native Storytelling Bersambung) berbahasa Indonesia sebanyak TEPAT ${postCount} post untuk akun ${targetAccount}.
+
+${DAHLAN_ISKAN_STYLE_GUIDE}
+
+GAYA & SUDUT PANDANG:
+- ${perspectiveMap[perspective]}
+- ${storyStyleMap[storyStyle]}
+
+${sourceBlock}
+
+ATURAN CRAFT MUTLAK NATIVE THREADS:
+1. Hasilkan TEPAT ${postCount} post di array "posts".
+2. Panjang setiap post WAJIB 120–440 karakter dan TIDAK BOLEH melebihi batas mutlak 500 karakter.
+3. Kalimat sangat pendek (5–14 kata per kalimat). Beri jeda baris kosong (\\n\\n) setiap 1–2 kalimat agar super ringan dibaca di layar HP.
+4. DILARANG KERAS memasukkan:
+   - Hashtag (#apa-pun)
+   - Penomoran utas seperti "1/5", "(1/5)", "Post 1:", "Thread:" atau emoji benang 🧵
+   - Klise AI seperti "Di era digital", "Yuk simak!", "Jangan lupa like, komen, dan share", "Tahukah kamu?", "Halo teman-teman"
+5. Tulis nama agensi selalu "obeecreatives" (huruf kecil menyatu) jika disebut.
+6. Sertakan tepat 1 "topicTag" bersih (1–3 kata tanpa simbol #) yang cocok untuk Topic Tag Threads, "title" singkat untuk arsip internal, dan "storyNotes" (1 kalimat catatan alur cerita).
+
+Kembalikan HANYA JSON murni sesuai skema.`;
+
+    const cleanNativeThreadsPost = (raw: string): string => {
+      let text = sanitizeAgencySpelling(String(raw || ''))
+        .replace(/🧵/g, '')
+        // Strip markdown headings/bold
+        .replace(/^#{1,6}\s+/gm, '')
+        .replace(/\*\*([^*]+)\*\*/g, '$1')
+        // Strip leading numbering like "1/5", "(1/5)", "Post 1:", "Thread 1:", "1)"
+        .replace(/^\s*(?:\(\s*\d+\s*\/\s*\d+\s*\)|\d+\s*\/\s*\d+|post\s*\d+\s*[:.-]?|thread\s*\d*\s*[:.-]?|utas\s*\d*\s*[:.-]?)\s*/i, '')
+        // Strip hashtags
+        .replace(/(^|\s)#[a-zA-Z0-9_]+/g, '$1')
+        // Normalize line breaks
+        .replace(/\r\n/g, '\n')
+        .replace(/[ \t]+\n/g, '\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+
+      if (text.length > 495) {
+        const sliced = text.slice(0, 492);
+        const lastPeriod = Math.max(sliced.lastIndexOf('.'), sliced.lastIndexOf('?'), sliced.lastIndexOf('!'));
+        const lastSpace = sliced.lastIndexOf(' ');
+        if (lastPeriod > 280) {
+          text = sliced.slice(0, lastPeriod + 1).trim();
+        } else if (lastSpace > 200) {
+          text = `${sliced.slice(0, lastSpace).trim()}...`;
+        } else {
+          text = `${sliced.trim()}...`;
+        }
+      }
+      return text;
+    };
+
+    const normalizeThreadsResult = (raw: Record<string, unknown>) => {
+      const rawPosts = Array.isArray(raw.posts) ? raw.posts : [];
+      const posts = rawPosts
+        .map((p) => cleanNativeThreadsPost(String(p || '')))
+        .filter((p) => p.length >= 20)
+        .slice(0, 10);
+
+      if (posts.length === 0) {
+        throw new AiHttpError(
+          502,
+          'AI belum menghasilkan rangkaian post Threads yang valid. Silakan coba klik ulang.'
+        );
+      }
+
+      const rawTopic = String(raw.topicTag || '')
+        .replace(/#/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .split(' ')
+        .slice(0, 3)
+        .join(' ')
+        .slice(0, 40);
+
+      return {
+        title: sanitizeAgencySpelling(
+          String(raw.title || sourceItemTitle || premiseText.slice(0, 72) || 'Utas Threads Baru').trim()
+        ).slice(0, 150),
+        posts,
+        topicTag: rawTopic || 'Catatan Lapangan',
+        storyNotes: sanitizeAgencySpelling(String(raw.storyNotes || '').trim()).slice(0, 450),
+      };
+    };
+
+    const startedAt = Date.now();
+    const totalBudgetMs = 18_000;
+    const geminiKeys = getConfiguredGeminiKeys();
+    const models: Array<{ model: string; thinkingLevel: 'low' | 'minimal' }> = [
+      { model: 'gemini-4-hydrogen', thinkingLevel: 'low' },
+      { model: 'gemini-3.5-flash-lite', thinkingLevel: 'minimal' },
+    ];
+
+    let lastErr: unknown = null;
+    for (const key of geminiKeys) {
+      const ai = createAiClient(key);
+      for (const cfg of models) {
+        if (isModelInCooldown(cfg.model, 'threadsStory')) continue;
+        const rem = totalBudgetMs - (Date.now() - startedAt);
+        if (rem < 2200) break;
+        try {
+          const interaction = await withTimeout(
+            ai.interactions.create({
+              model: cfg.model,
+              input: threadsPrompt,
+              system_instruction: CREATOR_PERSONA,
+              generation_config: { thinking_level: cfg.thinkingLevel },
+              response_format: {
+                type: 'text',
+                mime_type: 'application/json',
+                schema: {
+                  type: 'object',
+                  properties: {
+                    title: { type: 'string', description: 'Judul ringkas arsip utas Threads.' },
+                    posts: {
+                      type: 'array',
+                      items: { type: 'string' },
+                      description: `Array berisi tepat ${postCount} post native Threads, masing-masing 120-440 karakter tanpa hashtag atau penomoran.`,
+                    },
+                    topicTag: {
+                      type: 'string',
+                      description: '1 Topic Tag bersih (1-3 kata tanpa simbol #).',
+                    },
+                    storyNotes: {
+                      type: 'string',
+                      description: 'Catatan singkat 1 kalimat alur atau alasan storytelling utas ini.',
+                    },
+                  },
+                  required: ['title', 'posts', 'topicTag', 'storyNotes'],
+                },
+              },
+              store: false,
+            }),
+            Math.min(11_000, rem)
+          );
+          const parsed = extractJsonObject(extractInteractionOutputText(interaction));
+          return normalizeThreadsResult(parsed);
+        } catch (err) {
+          lastErr = err;
+          const parsedErr = parseUpstreamError(err);
+          if (isTransientError(parsedErr.code, parsedErr.message)) {
+            markModelCooldown(
+              cfg.model,
+              parsedErr.code === 429 ? RATE_LIMIT_COOLDOWN_MS : MODEL_COOLDOWN_MS,
+              'threadsStory'
+            );
+            continue;
+          }
+          break;
+        }
+      }
+    }
+
+    const backupProvider = getBackupProvider();
+    if (backupProvider) {
+      const rem = Math.max(2000, totalBudgetMs - (Date.now() - startedAt));
+      const backupJson = await callBackupJsonProvider(
+        backupProvider,
+        threadsPrompt,
+        `{"title":"judul utas","posts":["post 1","post 2","post 3"],"topicTag":"Catatan Praktisi","storyNotes":"catatan singkat"}`,
+        rem
+      );
+      return normalizeThreadsResult(backupJson);
+    }
+
+    const formatted = formatReadableAiError(lastErr);
+    throw new AiHttpError(formatted.statusCode, formatted.message, formatted.code);
+  }
+
+  if (payload.action === 'youtube-to-content') {
+    const extractYoutubeVideoId = (input: string): string | null => {
+      const trimmed = (input || '').trim();
+      if (!trimmed) return null;
+      try {
+        const parsed = new URL(trimmed.startsWith('http') ? trimmed : `https://${trimmed}`);
+        const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+        let candidate = '';
+        if (host === 'youtu.be') {
+          candidate = parsed.pathname.split('/').filter(Boolean)[0] || '';
+        } else if (
+          host === 'youtube.com' ||
+          host === 'm.youtube.com' ||
+          host === 'music.youtube.com'
+        ) {
+          if (parsed.pathname === '/watch') {
+            candidate = parsed.searchParams.get('v') || '';
+          } else {
+            const match = parsed.pathname.match(/^\/(?:shorts|embed|live|v)\/([a-zA-Z0-9_-]{11})/);
+            candidate = match?.[1] || '';
+          }
+        }
+        return /^[a-zA-Z0-9_-]{11}$/.test(candidate) ? candidate : null;
+      } catch {
+        return null;
+      }
+    };
+
+    const parseTimestampToSeconds = (raw?: string): number | null => {
+      const clean = (raw || '').trim();
+      if (!clean) return null;
+      if (/^\d+$/.test(clean)) {
+        const val = Number(clean);
+        return Number.isFinite(val) && val >= 0 ? val : null;
+      }
+      const parts = clean.split(':').map((p) => Number(p.trim()));
+      if (parts.some((n) => !Number.isFinite(n) || n < 0)) return null;
+      if (parts.length === 2) {
+        return parts[0] * 60 + parts[1];
+      }
+      if (parts.length === 3) {
+        return parts[0] * 3600 + parts[1] * 60 + parts[2];
+      }
+      return null;
+    };
+
+    const formatSecondsLabel = (sec: number): string => {
+      const s = Math.max(0, Math.floor(sec));
+      const h = Math.floor(s / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      const rem = s % 60;
+      const pad = (n: number) => String(n).padStart(2, '0');
+      return h > 0 ? `${h}:${pad(m)}:${pad(rem)}` : `${pad(m)}:${pad(rem)}`;
+    };
+
+    const rawUrl = (payload.url || '').trim();
+    const videoId = extractYoutubeVideoId(rawUrl);
+    const fallbackTranscript = (payload.fallbackTranscript || '').trim().slice(0, 16000);
+    const hasManualTranscript = fallbackTranscript.length >= 250;
+
+    if (!videoId && !hasManualTranscript) {
+      throw new AiHttpError(
+        400,
+        'Link URL YouTube tidak valid. Gunakan tautan youtube.com/watch?v=..., youtu.be/..., atau youtube.com/shorts/... — atau tempel transkrip cadangan.',
+        'NEED_FALLBACK_TRANSCRIPT'
+      );
+    }
+
+    const startSec = parseTimestampToSeconds(payload.startTime);
+    const endSec = parseTimestampToSeconds(payload.endTime);
+    if (startSec !== null && endSec !== null && endSec <= startSec) {
+      throw new AiHttpError(
+        400,
+        'Waktu selesai harus lebih besar daripada waktu mulai (contoh: 04:00 sampai 10:30).'
+      );
+    }
+    const timeRangeLabel =
+      startSec !== null || endSec !== null
+        ? `${startSec !== null ? formatSecondsLabel(startSec) : '00:00'} – ${endSec !== null ? formatSecondsLabel(endSec) : 'Akhir video'}`
+        : '';
+
+    const canonicalUrl = videoId ? `https://www.youtube.com/watch?v=${videoId}` : rawUrl;
+    const thumbnailUrl = videoId ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` : '';
+
+    const allowedFormats: NewsFormatId[] = [
+      'carousel',
+      'reels_script',
+      'feed_caption',
+      'wa_broadcast',
+      'web_article',
+    ];
+    const requestedFormats = Array.isArray(payload.formats)
+      ? Array.from(
+          new Set(payload.formats.filter((f): f is NewsFormatId => allowedFormats.includes(f)))
+        )
+      : [];
+    const formats: NewsFormatId[] =
+      requestedFormats.length > 0 ? requestedFormats : ['carousel', 'reels_script', 'feed_caption'];
+
+    const splitMode: YoutubeSplitMode =
+      payload.splitMode === 'three-ideas' ? 'three-ideas' : 'single-topic';
+
+    const perspectiveMap: Record<YoutubePerspectiveId, string> = {
+      practitioner:
+        'Adaptasi & Reaksi Praktisi: kemas ulang intisari video dengan gaya praktisi bisnis & Creative Director sendiri—bukan sekadar merangkum mentah.',
+      tutorial:
+        'Tutorial Step-by-Step: ubah isi video menjadi langkah praktis berurutan yang langsung bisa dipraktikkan pembaca/penonton.',
+      'key-insights':
+        'Poin Kunci & Insight Utama: sarikan 3–5 pelajaran paling tajam yang layak disimpan (high-save) dan dibagikan.',
+    };
+    const perspective: YoutubePerspectiveId =
+      payload.perspective && payload.perspective in perspectiveMap
+        ? payload.perspective
+        : 'practitioner';
+
+    const includeAttribution = payload.includeAttribution !== false;
+    const customAngle = (payload.customAngle || '').trim().slice(0, 320);
+    const targetAccount = (payload.targetAccount || '@lalumahendra').trim();
+
+    const accountToneMap: Record<string, string> = {
+      '@lalumahendra':
+        'Lalu Mahendra (@lalumahendra): Founder & Creative Director, gaya tajam namun membumi, kalimat pendek lugas, perspektif praktisi bisnis & kepemimpinan kreatif.',
+      '@obeecreatives':
+        'obeecreatives (@obeecreatives): Studio/agensi kreatif profesional, bahasa rapi, strategis, berbasis sistem kerja dan hasil nyata. Tulis "obeecreatives" selalu huruf kecil menyatu.',
+      '@obeephotography':
+        'obeephotography (@obeephotography): Spesialis fotografi produk & komersial, fokus pada visual, pencahayaan, persepsi pembeli, dan detail teknis membumi.',
+      'Collab @lalumahendra x @obeephotography':
+        'Kolaborasi Lalu Mahendra × @obeephotography: perpaduan sudut pandang Creative Director dan pembuktian craft fotografi komersial.',
+      'Collab @lalumahendra x @obeecreatives':
+        'Kolaborasi Lalu Mahendra × obeecreatives: perpaduan sudut pandang kepemimpinan praktisi dan sistem produksi agensi kreatif.',
+    };
+    const brandContext = accountToneMap[targetAccount] || accountToneMap['@lalumahendra'];
+
+    const formatGuide: Record<NewsFormatId, string> = {
+      carousel:
+        'format="carousel", channel="Instagram Carousel", contentType="Carousel 5-7 Slide", mediaType="4:5". Tulis dalam 1 baris terstruktur dipisahkan " | " dengan pola "Slide 1: Judul — Subteks singkat | Slide 2: ...".',
+      reels_script:
+        'format="reels_script", channel="Reels / TikTok", contentType="Script Video 30-45 Detik", mediaType="9:16". Bagi jelas menjadi [HOOK 0-3 DTK], [ISI 3-35 DTK], dan [CTA 15 DTK] agar siap dibaca langsung di Teleprompter tanpa basa-basi pembuka.',
+      feed_caption:
+        'format="feed_caption", channel="Instagram / Facebook Feed", contentType="Caption Edukasi Feed", mediaType="Feed". Paragraf pendek 1-2 kalimat nyaman di HP, hangat, dan tutup dengan pertanyaan ringan.',
+      wa_broadcast:
+        'format="wa_broadcast", channel="Grup WhatsApp", contentType="Broadcast Ringkas", mediaType="Teks". Ringkas, sopan, informatif, mudah diteruskan di grup komunitas/klien.',
+      web_article:
+        'format="web_article", channel="Blog / Portal Web", contentType="Artikel Edukasi Web", mediaType="Artikel". Format Markdown sederhana dengan judul, subjudul, paragraf pendek 1-2 kalimat.',
+    };
+
+    const selectedFormatInstructions = formats.map((f) => `- ${formatGuide[f]}`).join('\n');
+    const splitInstruction =
+      splitMode === 'three-ideas'
+        ? `STRATEGI PEMECAHAN: "Pecah 1 Video -> 3 Ide Konten".
+Pecah materi video menjadi 3 SUB-TOPIK BERBEDA dengan label ideaGroupLabel: "Ide 1 · [Topik Singkat]", "Ide 2 · [Topik Singkat]", dan "Ide 3 · [Topik Singkat]".
+${
+  formats.length <= 2
+    ? `Buat tepat ${3 * formats.length} item di "generatedContents" (untuk setiap ide, buat semua format yang dicentang).`
+    : `Buat tepat 6 item di "generatedContents" (2 item per ide, gunakan seluruh format yang dicentang secara merata agar tidak terlalu panjang).`
+}`
+        : `STRATEGI PEMECAHAN: "1 Topik Padat (Multi-Format)".
+Gunakan ideaGroupLabel="Intisari Utama" untuk semua item, dan buat tepat 1 item di "generatedContents" untuk MASING-MASING format yang dicentang (${formats.length} item).`;
+
+    const buildYoutubePrompt = (modeNote: string, sourceBody: string, metaHint = '') => `Anda mengolah VIDEO YOUTUBE ASLI menjadi paket konten siap produksi untuk akun berikut:
+PROFIL / BRAND AKTIF:
+${brandContext}
+
+HINDARI KATA KLISE: "Di era digital yang serba cepat", "Sebagaimana kita ketahui", "Halo teman-teman", "Yuk simak!", jargon akademik kaku.
+Selalu tulis "obeecreatives" huruf kecil menyatu jika menyebut agensi.
+
+SUDUT PANDANG:
+${perspectiveMap[perspective]}
+${customAngle ? `ANGLE KHUSUS DARI KREATOR: ${customAngle}` : ''}
+${timeRangeLabel ? `FOKUS RENTANG WAKTU VIDEO: ${timeRangeLabel} (prioritaskan bahasan pada segmen ini).` : ''}
+${
+  includeAttribution
+    ? 'ATRIBUSI SUMBER: WAJIB cantumkan nama channel YouTube sumber secara wajar di ringkasan dan/atau penutup konten.'
+    : 'ATRIBUSI SUMBER: Tidak wajib mencantumkan nama channel di body konten, namun tetap tulis di metadata sourceChannelName.'
+}
+
+${splitInstruction}
+
+FORMAT YANG BOLEH DIPAKAI:
+${selectedFormatInstructions}
+
+METODE EKSTRAKSI: ${modeNote}
+URL VIDEO: ${canonicalUrl || '(Transkrip video ditempel manual)'}
+${metaHint ? `METADATA VIDEO:\n${metaHint}\n` : ''}
+MATERI VIDEO (SUMBER TUNGGAL FAKTA):
+"""
+${sourceBody}
+"""
+
+ATURAN ANTI-HALUSINASI (MUTLAK):
+1. DILARANG mengarang pernyataan narasumber, angka, langkah tutorial, atau contoh yang TIDAK ada di materi/video/grounding aktual.
+2. Jika isi video tidak dapat diakses atau terlalu kosong (private/terbatas/tanpa transkrip nyata), kembalikan "extractionFailed": true dan "failureReason": "penjelasan singkat".
+3. Jika materi valid, kembalikan JSON murni (tanpa markdown fence \`\`\`json) dengan struktur persis:
+{
+  "extractionFailed": false,
+  "failureReason": "",
+  "sourceTitle": "judul video asli",
+  "sourceChannelName": "nama channel YouTube",
+  "videoSummary": "ringkasan 2-3 kalimat intisari video",
+  "keyTakeaways": ["poin kunci 1", "poin kunci 2", "poin kunci 3"],
+  "knowledgeDocDraft": "catatan referensi rapi 1 paragraf + link sumber untuk arsip Research & Ide",
+  "generatedContents": [
+    {
+      "ideaGroupLabel": "Intisari Utama atau Ide 1 · ...",
+      "format": "carousel | reels_script | feed_caption | wa_broadcast | web_article",
+      "channel": "nama kanal",
+      "contentType": "jenis konten",
+      "title": "judul konten tajam maks 140 karakter",
+      "body": "isi konten lengkap siap pakai",
+      "hashtags": ["#tagar1", "#tagar2", "#tagar3"],
+      "visualCue": "arahan visual singkat 1 kalimat",
+      "mediaType": "4:5 | 9:16 | Feed | Teks | Artikel"
+    }
+  ]
+}`;
+
+    // Layer 0 helper: fetch oEmbed + watch page description + caption track sliced to time range
+    interface YoutubeMetaResult {
+      title: string;
+      channelName: string;
+      description: string;
+      captionText: string;
+    }
+
+    const fetchYoutubeOembedAndCaptions = async (id: string): Promise<YoutubeMetaResult> => {
+      const watchUrl = `https://www.youtube.com/watch?v=${id}&hl=id`;
+      const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(watchUrl)}&format=json`;
+      const ua =
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+
+      const fetchWithLimit = async (target: string, timeoutMs: number): Promise<Response | null> => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
+        try {
+          const res = await fetch(target, {
+            signal: controller.signal,
+            headers: {
+              'User-Agent': ua,
+              'Accept-Language': 'id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7',
+            },
+          });
+          return res.ok ? res : null;
+        } catch {
+          return null;
+        } finally {
+          clearTimeout(timer);
+        }
+      };
+
+      const [oembedRes, htmlRes] = await Promise.all([
+        fetchWithLimit(oembedUrl, 3200),
+        fetchWithLimit(watchUrl, 4500),
+      ]);
+
+      let title = '';
+      let channelName = '';
+      let description = '';
+      let captionText = '';
+
+      if (oembedRes) {
+        try {
+          const oembedData = (await oembedRes.json()) as { title?: string; author_name?: string };
+          title = String(oembedData.title || '').trim();
+          channelName = String(oembedData.author_name || '').trim();
+        } catch {
+          // ignore
+        }
+      }
+
+      if (htmlRes) {
+        try {
+          const html = await htmlRes.text();
+          // Extract ytInitialPlayerResponse safely using regex/JSON brace scan
+          const markerIdx = html.indexOf('ytInitialPlayerResponse = ');
+          if (markerIdx !== -1) {
+            const jsonStart = html.indexOf('{', markerIdx);
+            if (jsonStart !== -1) {
+              let depth = 0;
+              let inStr = false;
+              let esc = false;
+              let jsonEnd = -1;
+              const maxScan = Math.min(html.length, jsonStart + 450_000);
+              for (let i = jsonStart; i < maxScan; i++) {
+                const ch = html[i];
+                if (inStr) {
+                  if (esc) esc = false;
+                  else if (ch === '\\') esc = true;
+                  else if (ch === '"') inStr = false;
+                  continue;
+                }
+                if (ch === '"') inStr = true;
+                else if (ch === '{') depth++;
+                else if (ch === '}') {
+                  depth--;
+                  if (depth === 0) {
+                    jsonEnd = i + 1;
+                    break;
+                  }
+                }
+              }
+              if (jsonEnd > jsonStart) {
+                const playerData = JSON.parse(html.slice(jsonStart, jsonEnd)) as {
+                  videoDetails?: {
+                    title?: string;
+                    author?: string;
+                    shortDescription?: string;
+                  };
+                  captions?: {
+                    playerCaptionsTracklistRenderer?: {
+                      captionTracks?: Array<{
+                        baseUrl?: string;
+                        languageCode?: string;
+                      }>;
+                    };
+                  };
+                };
+                if (!title) title = String(playerData.videoDetails?.title || '').trim();
+                if (!channelName) channelName = String(playerData.videoDetails?.author || '').trim();
+                description = String(playerData.videoDetails?.shortDescription || '').trim().slice(0, 4000);
+
+                const tracks =
+                  playerData.captions?.playerCaptionsTracklistRenderer?.captionTracks || [];
+                const chosenTrack =
+                  tracks.find((t) => (t.languageCode || '').startsWith('id')) ||
+                  tracks.find((t) => (t.languageCode || '').startsWith('en')) ||
+                  tracks[0];
+
+                if (chosenTrack?.baseUrl && chosenTrack.baseUrl.startsWith('https://')) {
+                  const trackUrl = chosenTrack.baseUrl.includes('fmt=')
+                    ? chosenTrack.baseUrl
+                    : `${chosenTrack.baseUrl}&fmt=json3`;
+                  const capRes = await fetchWithLimit(trackUrl, 3800);
+                  if (capRes) {
+                    const capRaw = await capRes.text();
+                    const segments: Array<{ start: number; text: string }> = [];
+                    if (capRaw.trim().startsWith('{')) {
+                      const jsonCap = JSON.parse(capRaw) as {
+                        events?: Array<{ tStartMs?: number; segs?: Array<{ utf8?: string }> }>;
+                      };
+                      for (const ev of jsonCap.events || []) {
+                        const segText = (ev.segs || [])
+                          .map((s) => s.utf8 || '')
+                          .join('')
+                          .replace(/\s+/g, ' ')
+                          .trim();
+                        if (!segText) continue;
+                        segments.push({
+                          start: (ev.tStartMs || 0) / 1000,
+                          text: segText,
+                        });
+                      }
+                    } else {
+                      const matches = [...capRaw.matchAll(/<text[^>]*start="([^"]+)"[^>]*>([\s\S]*?)<\/text>/gi)];
+                      for (const m of matches) {
+                        const segStart = Number(m[1] || 0);
+                        const segText = decodeHtmlEntities(m[2].replace(/<[^>]+>/g, ' '))
+                          .replace(/\s+/g, ' ')
+                          .trim();
+                        if (!segText) continue;
+                        segments.push({ start: segStart, text: segText });
+                      }
+                    }
+
+                    const filtered = segments.filter((seg) => {
+                      if (startSec !== null && seg.start < startSec - 2) return false;
+                      if (endSec !== null && seg.start > endSec + 2) return false;
+                      return true;
+                    });
+                    const chosen = filtered.length > 0 ? filtered : segments;
+                    captionText = chosen
+                      .map((seg) => `[${formatSecondsLabel(seg.start)}] ${seg.text}`)
+                      .join(' ')
+                      .slice(0, 11_000);
+                  }
+                }
+              }
+            }
+          }
+        } catch {
+          // Proceed cleanly with whatever metadata we got
+        }
+      }
+
+      return { title, channelName, description, captionText };
+    };
+
+    const normalizeYoutubeResult = (
+      raw: Record<string, unknown>,
+      extractionMode:
+        | 'manual-transcript'
+        | 'youtube-caption'
+        | 'multimodal-video'
+        | 'youtube-metadata'
+        | 'google-search',
+      metaFallback: { title?: string; channelName?: string },
+      sources: Array<{ title: string; url: string }>
+    ) => {
+      if (raw.extractionFailed === true) {
+        return { failed: true as const, reason: String(raw.failureReason || '').trim() };
+      }
+
+      const rawContents = Array.isArray(raw.generatedContents) ? raw.generatedContents : [];
+      const generatedContents = rawContents
+        .map((c) => {
+          const obj = (c && typeof c === 'object' ? c : {}) as Record<string, unknown>;
+          const fmtRaw = String(obj.format || 'feed_caption') as NewsFormatId;
+          const format: NewsFormatId = allowedFormats.includes(fmtRaw) ? fmtRaw : 'feed_caption';
+          const rawTags = Array.isArray(obj.hashtags) ? obj.hashtags : [];
+          const hashtags = rawTags
+            .map((t) => String(t || '').trim())
+            .filter(Boolean)
+            .map((t) => (t.startsWith('#') ? t : `#${t}`))
+            .slice(0, 5);
+          return {
+            ideaGroupLabel: sanitizeAgencySpelling(
+              String(obj.ideaGroupLabel || (splitMode === 'three-ideas' ? 'Ide Konten' : 'Intisari Utama')).trim()
+            ).slice(0, 80),
+            format,
+            channel: String(obj.channel || 'Instagram').trim().slice(0, 60),
+            contentType: String(obj.contentType || 'Draft Konten').trim().slice(0, 60),
+            title: sanitizeAgencySpelling(
+              String(obj.title || raw.sourceTitle || metaFallback.title || 'Draft YouTube').trim()
+            ).slice(0, 160),
+            body: sanitizeAgencySpelling(String(obj.body || '').trim()).slice(0, 6000),
+            hashtags,
+            visualCue: sanitizeAgencySpelling(String(obj.visualCue || '').trim()).slice(0, 240),
+            mediaType: String(obj.mediaType || 'Feed').trim().slice(0, 30),
+          };
+        })
+        .filter((c) => c.body.length >= 25)
+        .slice(0, 9);
+
+      const videoSummary = sanitizeAgencySpelling(String(raw.videoSummary || '').trim()).slice(0, 950);
+      if (generatedContents.length === 0 || videoSummary.length < 20) {
+        return {
+          failed: true as const,
+          reason: 'Isi video belum terbaca cukup lengkap untuk menyusun konten tanpa mengarang fakta.',
+        };
+      }
+
+      const extractionLabels: Record<typeof extractionMode, string> = {
+        'manual-transcript': 'Dari transkrip / catatan video cadangan',
+        'youtube-caption': 'Dari caption/subtitle asli YouTube (hemat token)',
+        'multimodal-video': 'Dibaca langsung dari video YouTube (multimodal AI)',
+        'youtube-metadata': 'Dari deskripsi & chapter resmi YouTube',
+        'google-search': 'Ditemukan lewat pencarian Google terarah',
+      };
+
+      const keyTakeaways = Array.isArray(raw.keyTakeaways)
+        ? raw.keyTakeaways
+            .map((k) => sanitizeAgencySpelling(String(k || '').trim()))
+            .filter(Boolean)
+            .slice(0, 6)
+        : [];
+
+      const sourceTitle = sanitizeAgencySpelling(
+        String(raw.sourceTitle || metaFallback.title || 'Video YouTube').trim()
+      ).slice(0, 180);
+      const sourceChannelName = String(
+        raw.sourceChannelName || metaFallback.channelName || 'Channel YouTube'
+      )
+        .trim()
+        .slice(0, 100);
+
+      const mergedSources =
+        sources.length > 0
+          ? sources
+          : canonicalUrl
+            ? [{ title: `${sourceTitle} — ${sourceChannelName}`.slice(0, 110), url: canonicalUrl }]
+            : [];
+
+      return {
+        failed: false as const,
+        data: {
+          extractionMode,
+          extractionLabel: extractionLabels[extractionMode],
+          videoId: videoId || '',
+          thumbnailUrl,
+          sourceTitle,
+          sourceChannelName,
+          sourceUrl: canonicalUrl,
+          timeRangeLabel,
+          videoSummary,
+          keyTakeaways,
+          knowledgeDocDraft: sanitizeAgencySpelling(
+            String(raw.knowledgeDocDraft || videoSummary).trim()
+          ).slice(0, 950),
+          sources: mergedSources,
+          generatedContents,
+        },
+      };
+    };
+
+    const startedAt = Date.now();
+    const totalBudgetMs = 42_000;
+    const geminiKeys = getConfiguredGeminiKeys();
+
+    const runGeminiJsonAttempt = async (
+      inputPayload: string | Array<Record<string, unknown>>,
+      options: {
+        useTools?: Array<{ type: 'google_search' }>;
+        timeoutMs: number;
+      }
+    ) => {
+      for (const key of geminiKeys) {
+        const ai = createAiClient(key);
+        const rem = totalBudgetMs - (Date.now() - startedAt);
+        if (rem < 3500) break;
+        const models: Array<{ model: string; thinkingLevel: 'low' | 'minimal' }> = options.useTools
+          ? [{ model: 'gemini-4-hydrogen', thinkingLevel: 'low' }]
+          : [
+              { model: 'gemini-4-hydrogen', thinkingLevel: 'low' },
+              { model: 'gemini-3.5-flash-lite', thinkingLevel: 'minimal' },
+            ];
+        for (const cfg of models) {
+          const innerRem = totalBudgetMs - (Date.now() - startedAt);
+          if (innerRem < 3000) break;
+          try {
+            const interaction = await withTimeout(
+              ai.interactions.create({
+                model: cfg.model,
+                input: inputPayload as unknown as string,
+                system_instruction: CREATOR_PERSONA,
+                ...(options.useTools ? { tools: options.useTools } : {}),
+                generation_config: { thinking_level: cfg.thinkingLevel },
+                ...(!options.useTools
+                  ? { response_format: { type: 'text', mime_type: 'application/json' } }
+                  : {}),
+                store: false,
+              }),
+              Math.min(options.timeoutMs, innerRem)
+            );
+            const parsed = extractJsonObject(extractInteractionOutputText(interaction));
+            const sources = options.useTools
+              ? extractInteractionCitationSources(
+                  interaction.steps as Parameters<typeof extractInteractionCitationSources>[0]
+                )
+              : [];
+            return { parsed, sources };
+          } catch {
+            // Try next model or layer
+          }
+        }
+      }
+      return null;
+    };
+
+    // Prioritize pasted manual transcript (>= 250 chars)
+    if (hasManualTranscript) {
+      const prompt = buildYoutubePrompt(
+        'Transkrip / Catatan Video Cadangan (Ditempel Pengguna)',
+        fallbackTranscript
+      );
+      const res = await runGeminiJsonAttempt(prompt, { timeoutMs: 16_000 });
+      if (res) {
+        const normalized = normalizeYoutubeResult(res.parsed, 'manual-transcript', {}, res.sources);
+        if (!normalized.failed) return normalized.data;
+      }
+      const backupProvider = getBackupProvider();
+      if (backupProvider) {
+        const rem = Math.max(2500, totalBudgetMs - (Date.now() - startedAt));
+        const parsed = await callBackupJsonProvider(
+          backupProvider,
+          prompt,
+          '{"extractionFailed":false,"sourceTitle":"","sourceChannelName":"","videoSummary":"","keyTakeaways":[""],"knowledgeDocDraft":"","generatedContents":[{"ideaGroupLabel":"Intisari Utama","format":"carousel","channel":"","contentType":"","title":"","body":"","hashtags":[""],"visualCue":"","mediaType":""}]}',
+          rem
+        );
+        const normalized = normalizeYoutubeResult(parsed, 'manual-transcript', {}, []);
+        if (!normalized.failed) return normalized.data;
+      }
+      throw new AiHttpError(
+        422,
+        'Transkrip cadangan belum cukup lengkap untuk diolah. Tempel lebih banyak poin atau kalimat utama dari video.',
+        'NEED_FALLBACK_TRANSCRIPT'
+      );
+    }
+
+    // Layer 0: oEmbed + Watch page description/chapters + Captions (0 video tokens!)
+    let ytMeta: YoutubeMetaResult = { title: '', channelName: '', description: '', captionText: '' };
+    if (videoId) {
+      ytMeta = await fetchYoutubeOembedAndCaptions(videoId);
+      const metaHint = [
+        ytMeta.title ? `Judul: ${ytMeta.title}` : '',
+        ytMeta.channelName ? `Channel: ${ytMeta.channelName}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      if (ytMeta.captionText.length >= 180) {
+        const sourceCombined = [
+          ytMeta.description ? `Deskripsi / Chapter Video:\n${ytMeta.description.slice(0, 1800)}` : '',
+          `Transkrip Caption${timeRangeLabel ? ` (Segmen ${timeRangeLabel})` : ''}:\n${ytMeta.captionText}`,
+        ]
+          .filter(Boolean)
+          .join('\n\n');
+        const capPrompt = buildYoutubePrompt(
+          'Lapis 0 - Caption/Subtitle Resmi YouTube (Hemat Token)',
+          sourceCombined,
+          metaHint
+        );
+        const res = await runGeminiJsonAttempt(capPrompt, { timeoutMs: 16_000 });
+        if (res) {
+          const normalized = normalizeYoutubeResult(res.parsed, 'youtube-caption', ytMeta, [
+            { title: `${ytMeta.title || videoId} — ${ytMeta.channelName || 'YouTube'}`, url: canonicalUrl },
+          ]);
+          if (!normalized.failed) return normalized.data;
+        }
+      }
+
+      // Layer 1: Multimodal YouTube video reading via Gemini Interactions API
+      const mmPrompt = buildYoutubePrompt(
+        'Lapis 1 - Pembacaan Video YouTube Multimodal AI',
+        timeRangeLabel
+          ? `Tonton dan pahami video YouTube terlampir khusus pada segmen waktu ${timeRangeLabel}. Ekstrak intisari hanya dari isi yang benar-benar dibahas di video.`
+          : 'Tonton dan pahami video YouTube terlampir. Ekstrak intisari hanya dari isi yang benar-benar dibahas di video.',
+        metaHint
+      );
+      const mmInput = [
+        {
+          type: 'video',
+          uri: canonicalUrl,
+          mime_type: 'video/mp4',
+        },
+        {
+          type: 'text',
+          text: mmPrompt,
+        },
+      ];
+      const mmRes = await runGeminiJsonAttempt(mmInput, { timeoutMs: 18_000 });
+      if (mmRes) {
+        const normalized = normalizeYoutubeResult(mmRes.parsed, 'multimodal-video', ytMeta, [
+          { title: `${ytMeta.title || videoId} — ${ytMeta.channelName || 'YouTube'}`, url: canonicalUrl },
+        ]);
+        if (!normalized.failed) return normalized.data;
+      }
+
+      // Layer 1b: Rich description/chapters if multimodal unavailable
+      if (ytMeta.description.length >= 240) {
+        const descPrompt = buildYoutubePrompt(
+          'Lapis 1 - Deskripsi & Chapter Resmi Video YouTube',
+          ytMeta.description,
+          metaHint
+        );
+        const descRes = await runGeminiJsonAttempt(descPrompt, { timeoutMs: 13_000 });
+        if (descRes) {
+          const normalized = normalizeYoutubeResult(descRes.parsed, 'youtube-metadata', ytMeta, [
+            { title: `${ytMeta.title || videoId} — ${ytMeta.channelName || 'YouTube'}`, url: canonicalUrl },
+          ]);
+          if (!normalized.failed) return normalized.data;
+        }
+      }
+
+      // Layer 2: Targeted Google Search fallback
+      const searchHint = [ytMeta.title, ytMeta.channelName, videoId].filter(Boolean).join(' ');
+      const searchPrompt = buildYoutubePrompt(
+        'Lapis 2 - Pencarian Indeks Video Google Search',
+        `Cari informasi terverifikasi mengenai video YouTube "${canonicalUrl}" dengan kata kunci "${searchHint}". Jika ringkasan asli video TIDAK ditemukan di hasil pencarian, WAJIB kembalikan "extractionFailed": true.`,
+        metaHint
+      );
+      const searchRes = await runGeminiJsonAttempt(searchPrompt, {
+        useTools: [{ type: 'google_search' }],
+        timeoutMs: 12_000,
+      });
+      if (searchRes) {
+        const normalized = normalizeYoutubeResult(searchRes.parsed, 'google-search', ytMeta, searchRes.sources);
+        if (!normalized.failed) return normalized.data;
+      }
+    }
+
+    // Layer 3: Refuse to hallucinate video contents; prompt user to paste transcript/notes
+    throw new AiHttpError(
+      422,
+      'Caption maupun isi video ini tidak dapat diakses otomatis (kemungkinan private, dibatasi, atau belum memiliki subtitle). Demi akurasi tanpa mengarang isi, silakan tempel transkrip atau poin catatan video pada kolom cadangan di bawah.',
+      'NEED_FALLBACK_TRANSCRIPT'
+    );
+  }
+
+  if (payload.action === 'daily-story') {
+    const targetAccount = (payload.targetAccount || '@lalumahendra').trim();
+    const customTopic = (payload.customTopic || '').trim().slice(0, 1200);
+    const sourceItemTitle = (payload.sourceItemTitle || '').trim().slice(0, 200);
+    const sourceItemContent = (payload.sourceItemContent || '').trim().slice(0, 3500);
+    const includeStickerCta = payload.includeStickerCta !== false;
+
+    const themeMap: Record<DailyStoryThemeId, string> = {
+      'behind-the-scenes':
+        'Behind the Scenes: cuplikan aktivitas nyata studio/lapangan, proses di balik layar, hangat dan otentik tanpa dibuat-buat.',
+      'edu-tip':
+        'Tips Cepat / Edukasi: 1 insight tajam yang langsung bermanfaat hari ini, mudah dipraktikkan, ringan dibaca sambil tap layar.',
+      'opinion-poll':
+        'Opini & Poll: angkat dilema ringan yang sering dialami audiens lalu ajak memilih di stiker Poll/Quiz.',
+      'social-proof':
+        'Bukti Karya / Social Proof: tampilkan pelajaran dari proyek klien, perubahan sebelum–sesudah, atau hasil nyata tanpa menyombong.',
+      'promo-soft':
+        'Soft Selling / Ajakan DM: cerita masalah nyata → solusi relevan → ajakan ngobrol santai lewat reply/DM atau stiker Link tanpa nada memaksa.',
+    };
+    const storyTheme: DailyStoryThemeId =
+      payload.storyTheme && payload.storyTheme in themeMap
+        ? payload.storyTheme
+        : 'behind-the-scenes';
+
+    const accountToneMap: Record<string, string> = {
+      '@lalumahendra':
+        'Lalu Mahendra (@lalumahendra): Founder & Creative Director, akrab, jernih, praktis, seperti berbagi catatan harian ke sesama praktisi dan pelaku usaha.',
+      '@obeecreatives':
+        'obeecreatives (@obeecreatives): Agensi kreatif profesional yang hangat dan rapi. Tulis "obeecreatives" selalu huruf kecil menyatu.',
+      '@obeephotography':
+        'obeephotography (@obeephotography): Spesialis fotografi komersial & produk, fokus detail cahaya, komposisi, dan cerita di balik pemotretan.',
+      'Collab @lalumahendra x @obeephotography':
+        'Kolaborasi Lalu Mahendra × @obeephotography: perpaduan pandangan Creative Director dan proses teknis fotografi studio.',
+      'Collab @lalumahendra x @obeecreatives':
+        'Kolaborasi Lalu Mahendra × obeecreatives: perpaduan suara founder dan kerja tim agensi kreatif.',
+    };
+    const brandContext = accountToneMap[targetAccount] || accountToneMap['@lalumahendra'];
+
+    const sourceSection =
+      sourceItemTitle || sourceItemContent
+        ? `SUMBER DARI DRAFT KONTEN YANG ADA:
+Judul: ${sourceItemTitle}
+Ringkasan/Materi:
+${sourceItemContent}`
+        : customTopic
+          ? `TOPIK / CATATAN HARIAN DARI PENGGUNA:
+${customTopic}`
+          : 'Tidak ada topik spesifik — pilihkan 1 momen harian paling relevan dan membumi untuk audiens akun ini.';
+
+    const storyPrompt = `Rancang rangkaian TEPAT 4 FRAME Instagram Story Harian vertikal 9:16 berbahasa Indonesia yang siap langsung tayang & diedit.
+
+PROFIL / AKUN AKTIF:
+${brandContext}
+
+TEMA STORY:
+${themeMap[storyTheme]}
+
+${sourceSection}
+
+STRUKTUR WAJIB 4 FRAME (9:16 · SAFE ZONE STIKER IG 58%–79%):
+- Frame 1 (roleLabel="Hook"): Pembuka yang menghentikan tap layar dalam 1–2 detik. Kalimat pendek, langsung ke inti.
+- Frame 2 (roleLabel="Konteks"): Cerita inti / observasi nyata yang singkat & mengalir.
+- Frame 3 (roleLabel="Interaksi"): Momen melibatkan penonton. Kosongkan ruang tengah–bawah (area 58%–79%) untuk stiker interaktif IG.
+- Frame 4 (roleLabel="CTA"): Penutup lembut (reply DM / simpan / klik link sesuai tema) tanpa hard selling berlebihan.
+
+ATURAN CRAFT MUTLAK:
+1. "headline" tiap frame maksimal 62 karakter agar terbaca besar dan rapi di layar HP.
+2. "body" tiap frame maksimal 150 karakter, kalimat pendek, nyaman dibaca cepat.
+3. "visualBrief" berupa 1 kalimat arahan foto/video vertikal 9:16 (misal: posisi subjek di atas, ruang bersih untuk teks & stiker di bawah).
+4. ${
+      includeStickerCta
+        ? 'Sertakan minimal 1 stiker interaktif (poll/question/quiz/slider/link) di Frame 3 (dan boleh di Frame 4 jika relevan) lengkap dengan "stickerLabel" singkat dan "stickerOptions" (2–3 pilihan pendek untuk poll/quiz).'
+        : 'Set stickerType="none", stickerLabel="", stickerOptions=[] kecuali benar-benar perlu.'
+    }
+5. Hindari klise ("Halo guys", "Di era digital", "Yuk simak!"). Tulis "obeecreatives" selalu huruf kecil menyatu.
+
+Kembalikan HANYA JSON murni sesuai skema.`;
+
+    const allowedStickers: DailyStoryStickerType[] = [
+      'poll',
+      'question',
+      'quiz',
+      'slider',
+      'link',
+      'none',
+    ];
+    const roleFallbacks = ['Hook', 'Konteks', 'Interaksi', 'CTA'];
+
+    const normalizeStoryResult = (raw: Record<string, unknown>) => {
+      const rawFrames = Array.isArray(raw.frames) ? raw.frames : [];
+      const frames = rawFrames.slice(0, 4).map((f, idx) => {
+        const obj = (f && typeof f === 'object' ? f : {}) as Record<string, unknown>;
+        const stickerRaw = String(obj.stickerType || 'none').toLowerCase() as DailyStoryStickerType;
+        const stickerType: DailyStoryStickerType = allowedStickers.includes(stickerRaw)
+          ? stickerRaw
+          : 'none';
+        const options = Array.isArray(obj.stickerOptions)
+          ? obj.stickerOptions
+              .map((o) => sanitizeAgencySpelling(String(o || '').trim()).slice(0, 32))
+              .filter(Boolean)
+              .slice(0, 4)
+          : [];
+        return {
+          frameNumber: idx + 1,
+          roleLabel: String(obj.roleLabel || roleFallbacks[idx] || `Frame ${idx + 1}`).trim().slice(0, 24),
+          headline: sanitizeAgencySpelling(String(obj.headline || `Frame ${idx + 1}`).trim()).slice(0, 80),
+          body: sanitizeAgencySpelling(String(obj.body || '').trim()).slice(0, 220),
+          visualBrief: sanitizeAgencySpelling(String(obj.visualBrief || '').trim()).slice(0, 220),
+          stickerType,
+          stickerLabel: sanitizeAgencySpelling(String(obj.stickerLabel || '').trim()).slice(0, 60),
+          stickerOptions: options,
+        };
+      });
+
+      if (frames.length < 4) {
+        throw new AiHttpError(
+          502,
+          'AI belum menghasilkan lengkap 4 frame Story. Silakan klik ulang untuk meracik ulang.'
+        );
+      }
+
+      return {
+        seriesTitle: sanitizeAgencySpelling(
+          String(raw.seriesTitle || sourceItemTitle || customTopic.slice(0, 64) || 'Story Harian 4 Frame').trim()
+        ).slice(0, 140),
+        storyArcNote: sanitizeAgencySpelling(String(raw.storyArcNote || '').trim()).slice(0, 320),
+        frames,
+      };
+    };
+
+    const startedAt = Date.now();
+    const totalBudgetMs = 18_000;
+    const geminiKeys = getConfiguredGeminiKeys();
+    const models: Array<{ model: string; thinkingLevel: 'low' | 'minimal' }> = [
+      { model: 'gemini-4-hydrogen', thinkingLevel: 'low' },
+      { model: 'gemini-3.5-flash-lite', thinkingLevel: 'minimal' },
+    ];
+
+    let lastErr: unknown = null;
+    for (const key of geminiKeys) {
+      const ai = createAiClient(key);
+      for (const cfg of models) {
+        if (isModelInCooldown(cfg.model, 'dailyStory')) continue;
+        const rem = totalBudgetMs - (Date.now() - startedAt);
+        if (rem < 2200) break;
+        try {
+          const interaction = await withTimeout(
+            ai.interactions.create({
+              model: cfg.model,
+              input: storyPrompt,
+              system_instruction: CREATOR_PERSONA,
+              generation_config: { thinking_level: cfg.thinkingLevel },
+              response_format: {
+                type: 'text',
+                mime_type: 'application/json',
+                schema: {
+                  type: 'object',
+                  properties: {
+                    seriesTitle: { type: 'string', description: 'Judul singkat rangkaian Story harian.' },
+                    storyArcNote: { type: 'string', description: '1 kalimat catatan alur 4 frame.' },
+                    frames: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: {
+                          frameNumber: { type: 'integer' },
+                          roleLabel: { type: 'string' },
+                          headline: { type: 'string' },
+                          body: { type: 'string' },
+                          visualBrief: { type: 'string' },
+                          stickerType: { type: 'string' },
+                          stickerLabel: { type: 'string' },
+                          stickerOptions: {
+                            type: 'array',
+                            items: { type: 'string' },
+                          },
+                        },
+                        required: [
+                          'frameNumber',
+                          'roleLabel',
+                          'headline',
+                          'body',
+                          'visualBrief',
+                          'stickerType',
+                          'stickerLabel',
+                          'stickerOptions',
+                        ],
+                      },
+                    },
+                  },
+                  required: ['seriesTitle', 'storyArcNote', 'frames'],
+                },
+              },
+              store: false,
+            }),
+            Math.min(11_000, rem)
+          );
+          const parsed = extractJsonObject(extractInteractionOutputText(interaction));
+          return normalizeStoryResult(parsed);
+        } catch (err) {
+          lastErr = err;
+          const parsedErr = parseUpstreamError(err);
+          if (isTransientError(parsedErr.code, parsedErr.message)) {
+            markModelCooldown(
+              cfg.model,
+              parsedErr.code === 429 ? RATE_LIMIT_COOLDOWN_MS : MODEL_COOLDOWN_MS,
+              'dailyStory'
+            );
+            continue;
+          }
+          break;
+        }
+      }
+    }
+
+    const backupProvider = getBackupProvider();
+    if (backupProvider) {
+      const rem = Math.max(2000, totalBudgetMs - (Date.now() - startedAt));
+      const backupJson = await callBackupJsonProvider(
+        backupProvider,
+        storyPrompt,
+        '{"seriesTitle":"","storyArcNote":"","frames":[{"frameNumber":1,"roleLabel":"Hook","headline":"","body":"","visualBrief":"","stickerType":"none","stickerLabel":"","stickerOptions":[]},{"frameNumber":2,"roleLabel":"Konteks","headline":"","body":"","visualBrief":"","stickerType":"none","stickerLabel":"","stickerOptions":[]},{"frameNumber":3,"roleLabel":"Interaksi","headline":"","body":"","visualBrief":"","stickerType":"poll","stickerLabel":"","stickerOptions":["Ya","Belum"]},{"frameNumber":4,"roleLabel":"CTA","headline":"","body":"","visualBrief":"","stickerType":"none","stickerLabel":"","stickerOptions":[]}]}',
+        rem
+      );
+      return normalizeStoryResult(backupJson);
+    }
+
+    const formatted = formatReadableAiError(lastErr);
+    throw new AiHttpError(formatted.statusCode, formatted.message, formatted.code);
   }
 
   throw new AiHttpError(400, 'Aksi AI tidak dikenali.');

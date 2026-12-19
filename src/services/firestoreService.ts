@@ -347,6 +347,14 @@ function sanitizeContentPayload(
     visualPrompt: clampStr(input.visualPrompt || '', 3000),
     seoArticle: clampStr(input.seoArticle || '', 20000),
     facebookPost: clampStr(input.facebookPost || '', 6000),
+    threadsPosts: Array.isArray(input.threadsPosts)
+      ? input.threadsPosts
+          .map((p) => clampStr(String(p || ''), 500))
+          .filter(Boolean)
+          .slice(0, 10)
+      : [],
+    threadsTopic: clampStr(input.threadsTopic || '', 60),
+    threadsNotes: clampStr(input.threadsNotes || '', 600),
     views: clampNum(input.views),
     reach: clampNum(input.reach),
     nonFollowerPct: clampNum(input.nonFollowerPct, 0, 100),
@@ -742,6 +750,11 @@ export function subscribeContentItems(
             visualPrompt: typeof data.visualPrompt === 'string' ? data.visualPrompt : '',
             seoArticle: typeof data.seoArticle === 'string' ? data.seoArticle : '',
             facebookPost: typeof data.facebookPost === 'string' ? data.facebookPost : '',
+            threadsPosts: Array.isArray(data.threadsPosts)
+              ? data.threadsPosts.filter((p): p is string => typeof p === 'string')
+              : [],
+            threadsTopic: typeof data.threadsTopic === 'string' ? data.threadsTopic : '',
+            threadsNotes: typeof data.threadsNotes === 'string' ? data.threadsNotes : '',
           };
         })
         .filter((item) => item.ownerId === workspaceOwnerId);

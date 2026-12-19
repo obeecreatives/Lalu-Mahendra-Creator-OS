@@ -27,6 +27,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     res.status(200).json(result);
   } catch (err) {
     const formatted = formatReadableAiError(err);
-    res.status(formatted.statusCode).json({ error: formatted.message });
+    res.status(formatted.statusCode).json({
+      error: formatted.message,
+      ...(formatted.code ? { code: formatted.code } : {}),
+    });
   }
 }

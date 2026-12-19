@@ -153,6 +153,7 @@ service cloud.firestore {
         'hook3s', 'body30s', 'cta15s', 'carouselOutline', 'seoCaption', 'hashtags',
         'driveAssetUrl', 'scheduledDate', 'publishedUrl', 'igPublishStatus',
         'tiktokPublishStatus', 'sourcePortfolioRef', 'visualPrompt', 'seoArticle', 'facebookPost',
+        'threadsPosts', 'threadsTopic', 'threadsNotes',
         'views', 'reach', 'nonFollowerPct', 'holdRate3s', 'avgWatchPct',
         'shares', 'saves', 'comments', 'profileVisits', 'newFollows',
         'inboundLeads', 'creatorMinutes', 'createdAt', 'updatedAt'
@@ -169,7 +170,7 @@ service cloud.firestore {
         'Collab @lalumahendra x @obeephotography',
         'Collab @lalumahendra x @obeecreatives'
       ] &&
-      data.format in ['Reels', 'Carousel', 'TikTok', 'IG Story', 'Collab Reels'] &&
+      data.format in ['Reels', 'Carousel', 'TikTok', 'IG Story', 'Collab Reels', 'Threads'] &&
       data.stage in ['research', 'script', 'batching', 'editing', 'ready', 'published'] &&
       data.researchSource is string && data.researchSource.size() <= 240 &&
       data.audienceTier in ['lapis-1', 'lapis-2', 'lapis-3'] &&
@@ -190,6 +191,9 @@ service cloud.firestore {
       (!('visualPrompt' in data) || (data.visualPrompt is string && data.visualPrompt.size() <= 3000)) &&
       (!('seoArticle' in data) || (data.seoArticle is string && data.seoArticle.size() <= 20000)) &&
       (!('facebookPost' in data) || (data.facebookPost is string && data.facebookPost.size() <= 6000)) &&
+      (!('threadsPosts' in data) || (data.threadsPosts is list && data.threadsPosts.size() <= 10)) &&
+      (!('threadsTopic' in data) || (data.threadsTopic is string && data.threadsTopic.size() <= 60)) &&
+      (!('threadsNotes' in data) || (data.threadsNotes is string && data.threadsNotes.size() <= 600)) &&
       (data.views is int || data.views is float) && data.views >= 0 &&
       (data.reach is int || data.reach is float) && data.reach >= 0 &&
       (data.nonFollowerPct is int || data.nonFollowerPct is float) && data.nonFollowerPct >= 0 && data.nonFollowerPct <= 100 &&
@@ -437,11 +441,15 @@ service cloud.firestore {
               'seoArticle', 'facebookPost', 'sharedEmails', 'lastEditedBy', 'updatedAt'
             ]) ||
             incoming().diff(existing()).affectedKeys().hasOnly([
+              'threadsPosts', 'threadsTopic', 'threadsNotes', 'sharedEmails', 'lastEditedBy', 'updatedAt'
+            ]) ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
               'sharedEmails', 'lastEditedBy', 'title', 'pillar', 'targetAccount', 'format', 'stage',
               'researchSource', 'audienceTier', 'viralTrigger', 'researchInsight',
               'hook3s', 'body30s', 'cta15s', 'carouselOutline', 'seoCaption', 'hashtags',
               'driveAssetUrl', 'scheduledDate', 'publishedUrl', 'igPublishStatus',
               'tiktokPublishStatus', 'sourcePortfolioRef', 'visualPrompt', 'seoArticle', 'facebookPost',
+              'threadsPosts', 'threadsTopic', 'threadsNotes',
               'views', 'reach', 'nonFollowerPct', 'holdRate3s', 'avgWatchPct',
               'shares', 'saves', 'comments', 'profileVisits', 'newFollows',
               'inboundLeads', 'creatorMinutes', 'updatedAt'
@@ -461,6 +469,9 @@ service cloud.firestore {
                 'seoArticle', 'facebookPost', 'lastEditedBy', 'updatedAt'
               ]) ||
               incoming().diff(existing()).affectedKeys().hasOnly([
+                'threadsPosts', 'threadsTopic', 'threadsNotes', 'lastEditedBy', 'updatedAt'
+              ]) ||
+              incoming().diff(existing()).affectedKeys().hasOnly([
                 'views', 'reach', 'nonFollowerPct', 'holdRate3s', 'avgWatchPct',
                 'shares', 'saves', 'comments', 'profileVisits', 'newFollows',
                 'inboundLeads', 'creatorMinutes', 'lastEditedBy', 'updatedAt'
@@ -471,6 +482,7 @@ service cloud.firestore {
                 'hook3s', 'body30s', 'cta15s', 'carouselOutline', 'seoCaption', 'hashtags',
                 'driveAssetUrl', 'scheduledDate', 'publishedUrl', 'igPublishStatus',
                 'tiktokPublishStatus', 'sourcePortfolioRef', 'visualPrompt', 'seoArticle', 'facebookPost',
+                'threadsPosts', 'threadsTopic', 'threadsNotes',
                 'views', 'reach', 'nonFollowerPct', 'holdRate3s', 'avgWatchPct',
                 'shares', 'saves', 'comments', 'profileVisits', 'newFollows',
                 'inboundLeads', 'creatorMinutes', 'updatedAt'

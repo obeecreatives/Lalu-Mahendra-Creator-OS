@@ -152,6 +152,7 @@ interface CarouselStudioPreviewProps {
   onChangeOutline?: (nextOutline: string) => void;
   autoSaveStatus?: 'idle' | 'pending' | 'saving' | 'saved' | 'error';
   isSavedItem?: boolean;
+  initialRatio?: '4:5' | '9:16';
 }
 
 export function CarouselStudioPreview({
@@ -169,12 +170,15 @@ export function CarouselStudioPreview({
   onChangeOutline,
   autoSaveStatus = 'idle',
   isSavedItem = false,
+  initialRatio = '4:5',
 }: CarouselStudioPreviewProps) {
   const [expanded, setExpanded] = useState(false);
   const [postMode, setPostMode] = useState<'carousel' | 'single'>('carousel');
+  const [canvasRatio, setCanvasRatio] = useState<'4:5' | '9:16'>(initialRatio);
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [theme, setTheme] = useState<SlideTheme>('cream');
   const [showSafeZone, setShowSafeZone] = useState(true);
+  const [showStickerSafeZone, setShowStickerSafeZone] = useState(true);
   const [copiedBrief, setCopiedBrief] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -525,8 +529,12 @@ export function CarouselStudioPreview({
   };
 
   const handleCopyBrief = () => {
+    const dimLabel =
+      canvasRatio === '9:16'
+        ? '1080×1920 px · Rasio 9:16 · Safe-Zone Stiker IG 58%–79%'
+        : '1080×1350 px · Rasio 4:5 · Safe-Zone 3:4';
     const lines = [
-      `BRIEF DESAIN ${postMode === 'single' ? 'FOTO TUNGGAL' : 'CAROUSEL'} (1080×1350 px · Rasio 4:5 · Safe-Zone 3:4)`,
+      `BRIEF DESAIN ${postMode === 'single' ? 'FOTO TUNGGAL' : 'CAROUSEL'} (${dimLabel})`,
       `Judul Proyek: ${title || '-'}`,
       `Akun: ${targetAccount}`,
       ``,
@@ -554,7 +562,8 @@ export function CarouselStudioPreview({
         theme,
         targetAccount,
         title,
-        slideConfigs[slideToExport.index]
+        slideConfigs[slideToExport.index],
+        canvasRatio
       );
       if (!blob) return;
       const url = URL.createObjectURL(blob);
@@ -564,10 +573,11 @@ export function CarouselStudioPreview({
         .replace(/[^a-z0-9]+/g, '-')
         .slice(0, 32);
       a.href = url;
+      const ratioSlug = canvasRatio === '9:16' ? '9x16' : '4x5';
       a.download =
         postMode === 'single'
-          ? `${slug}-foto-4x5.png`
-          : `${slug}-slide-${slideToExport.index}.png`;
+          ? `${slug}-foto-${ratioSlug}.png`
+          : `${slug}-slide-${slideToExport.index}-${ratioSlug}.png`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -587,7 +597,8 @@ export function CarouselStudioPreview({
           theme,
           targetAccount,
           title,
-          slideConfigs[slide.index]
+          slideConfigs[slide.index],
+          canvasRatio
         );
         if (!blob) continue;
         const url = URL.createObjectURL(blob);
@@ -596,8 +607,9 @@ export function CarouselStudioPreview({
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, '-')
           .slice(0, 32);
+        const ratioSlug = canvasRatio === '9:16' ? '9x16' : '4x5';
         a.href = url;
-        a.download = `${slug}-slide-${slide.index}.png`;
+        a.download = `${slug}-slide-${slide.index}-${ratioSlug}.png`;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
@@ -734,12 +746,13 @@ export function CarouselStudioPreview({
           <Layers className="w-4 h-4 text-[#1E3A8A]" aria-hidden="true" />
           <div>
             <p className="text-xs font-semibold text-stone-900">
-              Preview &amp; Export Foto / Carousel 4:5 ({slides.length}{' '}
-              {postMode === 'single' ? 'Foto Tunggal' : 'Slide'}
+              Preview &amp; Export Foto / Carousel {canvasRatio} ({slides.length}{' '}
+              {postMode === 'single' ? 'Foto Tunggal' : canvasRatio === '9:16' ? 'Frame Story' : 'Slide'}
               {attachedCount > 0 ? ` · ${attachedCount} Foto Terpasang` : ''})
             </p>
             <p className="text-[11px] text-stone-500">
-              Pasang foto hasil prompt ke tiap slide, atur posisi teks, font &amp; alignment, lalu ekspor PNG 1080×1350
+              Pasang foto hasil prompt ke tiap slide, atur posisi teks, font &amp; alignment, lalu ekspor PNG{' '}
+              {canvasRatio === '9:16' ? '1080×1920' : '1080×1350'}
             </p>
           </div>
         </div>
@@ -769,7 +782,7 @@ export function CarouselStudioPreview({
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-[#172D6B] cursor-pointer"
           >
             <Eye className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{expanded ? 'Tutup Studio 4:5' : 'Rakit & Preview 4:5'}</span>
+            <span>{expanded ? `Tutup Studio ${canvasRatio}` : `Rakit & Preview ${canvasRatio}`}</span>
           </button>
         </div>
       </div>
@@ -838,7 +851,32 @@ export function CarouselStudioPreview({
                       : 'text-stone-700 hover:text-stone-900'
                   }`}
                 >
-                  Foto Tunggal 4:5
+                  Foto Tunggal
+                </button>
+              </div>
+
+              <div className="inline-flex bg-[#F4F0E8] p-0.5 border border-stone-200">
+                <button
+                  type="button"
+                  onClick={() => setCanvasRatio('4:5')}
+                  className={`px-2.5 py-1 text-[11px] font-mono font-semibold cursor-pointer transition-colors ${
+                    canvasRatio === '4:5'
+                      ? 'bg-stone-900 text-white'
+                      : 'text-stone-700 hover:text-stone-900'
+                  }`}
+                >
+                  4:5 Feed
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCanvasRatio('9:16')}
+                  className={`px-2.5 py-1 text-[11px] font-mono font-semibold cursor-pointer transition-colors ${
+                    canvasRatio === '9:16'
+                      ? 'bg-stone-900 text-white'
+                      : 'text-stone-700 hover:text-stone-900'
+                  }`}
+                >
+                  9:16 Story
                 </button>
               </div>
 
@@ -860,15 +898,27 @@ export function CarouselStudioPreview({
               </div>
             </div>
 
-            <label className="inline-flex items-center gap-2 text-xs text-stone-700 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={showSafeZone}
-                onChange={(e) => setShowSafeZone(e.target.checked)}
-                className="accent-[#1E3A8A]"
-              />
-              <span>Garis Safe-Zone 3:4</span>
-            </label>
+            {canvasRatio === '9:16' ? (
+              <label className="inline-flex items-center gap-2 text-xs text-stone-700 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={showStickerSafeZone}
+                  onChange={(e) => setShowStickerSafeZone(e.target.checked)}
+                  className="accent-[#1E3A8A]"
+                />
+                <span>Safe-Zone Stiker IG (58%–79%)</span>
+              </label>
+            ) : (
+              <label className="inline-flex items-center gap-2 text-xs text-stone-700 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={showSafeZone}
+                  onChange={(e) => setShowSafeZone(e.target.checked)}
+                  className="accent-[#1E3A8A]"
+                />
+                <span>Garis Safe-Zone 3:4</span>
+              </label>
+            )}
           </div>
 
           {uploadError && (
@@ -879,7 +929,7 @@ export function CarouselStudioPreview({
 
           {/* Preview Canvas + Controls Grid */}
           <div className="grid grid-cols-1 lg:grid-cols-[300px_1fr] gap-5 items-start">
-            {/* Left Column: Active 4:5 Visual Slide Preview (300x375 = 1:3.6 of 1080x1350) + Download Actions */}
+            {/* Left Column: Active Visual Slide Preview + Download Actions */}
             <div className="mx-auto w-full max-w-[300px]">
               <div
                 onDragOver={(e) => {
@@ -888,7 +938,9 @@ export function CarouselStudioPreview({
                 }}
                 onDragLeave={() => setIsDragOver(false)}
                 onDrop={handleCanvasDrop}
-                className={`relative w-full aspect-[4/5] border shadow-xs flex flex-col justify-between overflow-hidden select-none transition-all ${
+                className={`relative w-full ${
+                  canvasRatio === '9:16' ? 'aspect-[9/16]' : 'aspect-[4/5]'
+                } border shadow-xs flex flex-col justify-between overflow-hidden select-none transition-all ${
                   isDragOver ? 'ring-2 ring-[#1E3A8A]' : ''
                 }`}
                 style={{
@@ -901,14 +953,26 @@ export function CarouselStudioPreview({
                   borderColor: themeStyle.border,
                 }}
               >
-                {/* 3:4 Safe-Zone Overlay Guide */}
-                {showSafeZone && (
+                {/* 3:4 Safe-Zone Overlay Guide (4:5 Feed mode) */}
+                {canvasRatio === '4:5' && showSafeZone && (
                   <div
                     aria-hidden="true"
                     className="pointer-events-none absolute inset-x-0 top-[6.67%] bottom-[6.67%] z-30 border border-dashed border-amber-500/80"
                   >
                     <span className="absolute left-1/2 -translate-x-1/2 -top-2 text-[9px] font-mono bg-amber-500 text-white px-1.5 py-0.5 leading-none whitespace-nowrap">
                       Safe-Zone 3:4
+                    </span>
+                  </div>
+                )}
+
+                {/* IG Story Sticker Safe Zone Overlay (58%-79%) (9:16 Story mode) */}
+                {canvasRatio === '9:16' && showStickerSafeZone && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-2 top-[58%] bottom-[21%] z-30 border border-dashed border-amber-500/90 bg-amber-500/10 flex items-center justify-center"
+                  >
+                    <span className="text-[9px] font-mono bg-amber-500 text-white px-2 py-0.5 leading-none whitespace-nowrap">
+                      Safe-Zone Stiker IG (58%–79%)
                     </span>
                   </div>
                 )}
@@ -1667,8 +1731,8 @@ export function CarouselStudioPreview({
                     {downloading
                       ? 'Merender PNG...'
                       : postMode === 'single'
-                        ? 'Unduh Foto 4:5 (1080×1350 PNG)'
-                        : `Unduh Slide ${activeSlide.index} (1080×1350 PNG)`}
+                        ? `Unduh Foto ${canvasRatio} (${canvasRatio === '9:16' ? '1080×1920' : '1080×1350'} PNG)`
+                        : `Unduh Slide ${activeSlide.index} (${canvasRatio === '9:16' ? '1080×1920' : '1080×1350'} PNG)`}
                   </span>
                 </button>
                 {slides.length > 1 && (

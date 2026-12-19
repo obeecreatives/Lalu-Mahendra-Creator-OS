@@ -594,7 +594,8 @@ export async function renderSlideToPngBlob(
   themeKey: SlideTheme,
   accountLabel: string,
   seriesTitle: string,
-  visualConfig?: SlideVisualConfig
+  visualConfig?: SlideVisualConfig,
+  aspectRatio: '4:5' | '9:16' = '4:5'
 ): Promise<Blob | null> {
   if (typeof document !== 'undefined' && document.fonts?.ready) {
     try {
@@ -605,7 +606,7 @@ export async function renderSlideToPngBlob(
   }
 
   const width = 1080;
-  const height = 1350;
+  const height = aspectRatio === '9:16' ? 1920 : 1350;
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;

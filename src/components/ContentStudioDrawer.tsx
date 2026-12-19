@@ -7,6 +7,7 @@ import {
   FileText,
   Globe,
   Maximize2,
+  MessageSquareText,
   Minimize2,
   Play,
   RotateCcw,
@@ -64,6 +65,7 @@ interface ContentStudioDrawerProps {
     seed: Omit<ContentItem, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>
   ) => Promise<void>;
   onOpenTeleprompter?: (draftItem: ContentItem) => void;
+  onConvertToThreads?: (item: ContentItem) => void;
 }
 
 const EMPTY_FORM: Omit<ContentItem, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'> = {
@@ -91,6 +93,9 @@ const EMPTY_FORM: Omit<ContentItem, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'
   visualPrompt: '',
   seoArticle: '',
   facebookPost: '',
+  threadsPosts: [],
+  threadsTopic: '',
+  threadsNotes: '',
   views: 0,
   reach: 0,
   nonFollowerPct: 0,
@@ -115,6 +120,7 @@ export function ContentStudioDrawer({
   onDelete,
   onCreateFollowUp,
   onOpenTeleprompter,
+  onConvertToThreads,
 }: ContentStudioDrawerProps) {
   const [activeTab, setActiveTab] = useState<'research' | 'script' | 'article' | 'metrics'>(
     initialTab
@@ -189,6 +195,9 @@ export function ContentStudioDrawer({
         visualPrompt: rest.visualPrompt || '',
         seoArticle: rest.seoArticle || '',
         facebookPost: rest.facebookPost || '',
+        threadsPosts: Array.isArray(rest.threadsPosts) ? rest.threadsPosts : [],
+        threadsTopic: rest.threadsTopic || '',
+        threadsNotes: rest.threadsNotes || '',
       };
       setForm(hydrated);
       lastSavedSnapshotRef.current = JSON.stringify(hydrated);
@@ -671,6 +680,17 @@ export function ContentStudioDrawer({
                       : 'Tersimpan ke semua menu ✓'}
               </span>
             )}
+            {item && form.format !== 'Threads' && onConvertToThreads && (
+              <button
+                type="button"
+                onClick={() => onConvertToThreads(item)}
+                title="Jadikan utas storytelling di Threads Studio"
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#1E3A8A] bg-[#F4F0E8] border border-stone-300 hover:border-[#1E3A8A] transition-colors cursor-pointer"
+              >
+                <MessageSquareText className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Buat Utas Threads</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setIsFullWidth((prev) => !prev)}
@@ -826,6 +846,7 @@ export function ContentStudioDrawer({
                     <option value="Carousel">Carousel</option>
                     <option value="TikTok">TikTok</option>
                     <option value="IG Story">IG Story</option>
+                    <option value="Threads">Threads</option>
                   </select>
                 </div>
               </div>
@@ -1206,6 +1227,7 @@ export function ContentStudioDrawer({
                   cta15s={form.cta15s}
                   isSavedItem={Boolean(item?.id)}
                   autoSaveStatus={autoSaveStatus}
+                  initialRatio={form.format === 'IG Story' ? '9:16' : '4:5'}
                   onChangeOutline={(nextOutline) =>
                     setForm((prev) => ({
                       ...prev,

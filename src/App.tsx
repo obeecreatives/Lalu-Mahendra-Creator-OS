@@ -23,6 +23,9 @@ import { BatchingBoardView } from './components/BatchingBoardView';
 import { BlueprintDocsView } from './components/BlueprintDocsView';
 import { CommandCenterView } from './components/CommandCenterView';
 import { ContentStudioDrawer } from './components/ContentStudioDrawer';
+import { DailyStoryModal } from './components/DailyStoryModal';
+import { NewsToContentModal } from './components/NewsToContentModal';
+import { YoutubeToContentModal } from './components/YoutubeToContentModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { ResearchVaultView } from './components/ResearchVaultView';
@@ -136,6 +139,11 @@ export default function App() {
     queue: ContentItem[];
     initialId: string;
   } | null>(null);
+  const [newsModalOpen, setNewsModalOpen] = useState(false);
+  const [youtubeModalOpen, setYoutubeModalOpen] = useState(false);
+  const [storyModalOpen, setStoryModalOpen] = useState(false);
+  const [batchingSubTab, setBatchingSubTab] = useState<'board' | 'threads'>('board');
+  const [threadsSeedItem, setThreadsSeedItem] = useState<ContentItem | null>(null);
   const [remoteControllerOpen, setRemoteControllerOpen] = useState<boolean>(() => {
     try {
       return new URLSearchParams(window.location.search).get('remote') === 'teleprompter';
@@ -355,6 +363,43 @@ export default function App() {
     } else {
       await createContentItem(workspaceOwnerId, sharedEmails, actorLabel, payload);
     }
+  };
+
+  const handleSaveBulkDrafts = async (
+    drafts: Array<Omit<ContentItem, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>>
+  ) => {
+    if (!user || !workspaceOwnerId) return;
+    for (const draft of drafts) {
+      await createContentItem(workspaceOwnerId, sharedEmails, actorLabel, draft);
+    }
+  };
+
+  const handleSaveThread = async (
+    payload: Omit<ContentItem, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,
+    existingId?: string
+  ): Promise<string> => {
+    if (!user || !workspaceOwnerId) {
+      throw new Error('Workspace belum siap. Muat ulang halaman.');
+    }
+    if (existingId) {
+      await updateContentItem(
+        workspaceOwnerId,
+        sharedEmails,
+        actorLabel,
+        userRole === 'owner',
+        existingId,
+        payload
+      );
+      return existingId;
+    }
+    return createContentItem(workspaceOwnerId, sharedEmails, actorLabel, payload);
+  };
+
+  const handleConvertToThreads = (targetItem: ContentItem) => {
+    setDrawerOpen(false);
+    setThreadsSeedItem(targetItem);
+    setBatchingSubTab('threads');
+    setActiveView('batching');
   };
 
   const handleQuickCreateAndOpen = async (
@@ -1060,6 +1105,18 @@ export default function App() {
                   onCreateNew={openNewContentDrawer}
                   onOpenTeleprompter={openTeleprompterForItem}
                   onStartBatchTeleprompter={openBatchTeleprompter}
+                  initialSubTab={batchingSubTab}
+                  threadsSeedItem={threadsSeedItem}
+                  onClearThreadsSeed={() => setThreadsSeedItem(null)}
+                  onOpenNewsModal={() => setNewsModalOpen(true)}
+                  onOpenYoutubeModal={() => setYoutubeModalOpen(true)}
+                  onOpenStoryModal={() => setStoryModalOpen(true)}
+                  onConvertToThreads={handleConvertToThreads}
+                  onSaveThread={handleSaveThread}
+                  onDeleteThread={async (id) => {
+                    await deleteContentItem(id);
+                  }}
+                  canDelete={userRole === 'owner'}
                 />
               )}
 
@@ -1190,6 +1247,33 @@ export default function App() {
         }}
         onCreateFollowUp={handleQuickCreateAndOpen}
         onOpenTeleprompter={openTeleprompterForItem}
+        onConvertToThreads={handleConvertToThreads}
+      />
+
+      {/* News-to-Content Modal (Buat dari Berita) */}
+      <NewsToContentModal
+        isOpen={newsModalOpen}
+        onClose={() => setNewsModalOpen(false)}
+        onSaveDrafts={handleSaveBulkDrafts}
+        onOpenTeleprompter={openTeleprompterForItem}
+      />
+
+      {/* YouTube-to-Content Modal (Buat dari YouTube) */}
+      <YoutubeToContentModal
+        isOpen={youtubeModalOpen}
+        onClose={() => setYoutubeModalOpen(false)}
+        onSaveDrafts={handleSaveBulkDrafts}
+        onOpenTeleprompter={openTeleprompterForItem}
+      />
+
+      {/* Daily Story AI Modal (4 Frame · 9:16) */}
+      <DailyStoryModal
+        isOpen={storyModalOpen}
+        items={items}
+        onClose={() => setStoryModalOpen(false)}
+        onSaveDraft={async (draft) => {
+          await handleSaveBulkDrafts([draft]);
+        }}
       />
 
       {/* Fullscreen Studio Teleprompter */}

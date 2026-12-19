@@ -2,7 +2,7 @@ import type { Timestamp } from 'firebase/firestore';
 
 export type PillarId = 'pilar-1' | 'pilar-2' | 'pilar-3' | 'pilar-4';
 export type ContentStage = 'research' | 'script' | 'batching' | 'editing' | 'ready' | 'published';
-export type ContentFormat = 'Reels' | 'Carousel' | 'TikTok' | 'IG Story' | 'Collab Reels';
+export type ContentFormat = 'Reels' | 'Carousel' | 'TikTok' | 'IG Story' | 'Collab Reels' | 'Threads';
 export type TargetAccount =
   | '@lalumahendra'
   | '@obeecreatives'
@@ -75,6 +75,9 @@ export interface ContentItem {
   visualPrompt?: string;
   seoArticle?: string;
   facebookPost?: string;
+  threadsPosts?: string[];
+  threadsTopic?: string;
+  threadsNotes?: string;
   views: number;
   reach: number;
   nonFollowerPct: number;

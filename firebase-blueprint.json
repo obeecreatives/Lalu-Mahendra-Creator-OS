@@ -139,7 +139,7 @@
         },
         "format": {
           "type": "string",
-          "enum": ["Reels", "Carousel", "TikTok", "IG Story", "Collab Reels"]
+          "enum": ["Reels", "Carousel", "TikTok", "IG Story", "Collab Reels", "Threads"]
         },
         "stage": {
           "type": "string",
@@ -223,6 +223,20 @@
           "type": "string",
           "maxLength": 6000,
           "description": "Optional Facebook storytelling post converted from the SEO article."
+        },
+        "threadsPosts": {
+          "type": "array",
+          "description": "Optional list of native Threads posts in sequence (max 10 posts, each max 500 chars)."
+        },
+        "threadsTopic": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Optional single clean Threads topic tag without # symbol."
+        },
+        "threadsNotes": {
+          "type": "string",
+          "maxLength": 600,
+          "description": "Optional storytelling notes or source context for the Threads sequence."
         },
         "views": { "type": "number" },
         "reach": { "type": "number" },
