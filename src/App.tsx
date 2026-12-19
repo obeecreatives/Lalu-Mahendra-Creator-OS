@@ -1001,7 +1001,7 @@ export default function App() {
       >
         {/* Top Bar Contract: Breadcrumb on Left, Actions on Right */}
         <header className="no-print sticky top-0 z-20 bg-[#FBF9F5]/95 backdrop-blur-sm border-b border-stone-200">
-          <div className="px-4 sm:px-6 py-2.5 sm:py-3.5 flex items-center justify-between gap-2 sm:gap-6">
+          <div className="px-4 sm:px-6 py-2.5 sm:py-3.5 min-h-[60px] sm:min-h-[68px] flex items-center justify-between gap-2 sm:gap-6">
             <div className="flex items-center gap-2 sm:gap-3 min-w-0">
               <button
                 type="button"
@@ -1026,15 +1026,17 @@ export default function App() {
 
             <div className="flex items-center gap-2 shrink-0">
               <PWAInstallButton variant="compact" />
-              <button
-                type="button"
-                onClick={openNewContentDrawer}
-                className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-[#172D6B] transition-colors cursor-pointer whitespace-nowrap shrink-0 min-h-[40px]"
-              >
-                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                <span className="hidden sm:inline">Tambah Konten Riset</span>
-                <span className="sm:hidden">Tambah</span>
-              </button>
+              {activeView !== 'research' && activeView !== 'batching' && (
+                <button
+                  type="button"
+                  onClick={openNewContentDrawer}
+                  className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-[#172D6B] transition-colors cursor-pointer whitespace-nowrap shrink-0 min-h-[40px]"
+                >
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">Tambah Konten Riset</span>
+                  <span className="sm:hidden">Tambah</span>
+                </button>
+              )}
             </div>
           </div>
         </header>
